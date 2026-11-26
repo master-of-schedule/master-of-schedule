@@ -5,6 +5,7 @@
 import { useState, useCallback } from 'react';
 import type { VersionType } from '@/types';
 import { duplicateVersion } from '@/db';
+import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 
 export interface UseSaveAsModalParams {
   settingsDaysPerWeek: number;
@@ -17,13 +18,15 @@ export interface UseSaveAsModalReturn {
   saveAsName: string;
   setSaveAsName: (name: string) => void;
   saveAsType: VersionType;
+  saveAsLessonListId: string;
+  setSaveAsLessonListId: (id: string) => void;
   setSaveAsType: (type: VersionType) => void;
   saveAsMondayDate: string;
   setSaveAsMondayDate: (date: string) => void;
   saveAsDays: number;
   setSaveAsDays: (days: number) => void;
   isSavingAs: boolean;
-  handleOpenSaveAs: (versionId: string, currentName: string, sourceType: VersionType, e: React.MouseEvent) => void;
+  handleOpenSaveAs: (versionId: string, currentName: string, sourceType: VersionType, e: React.MouseEvent, lessonListId?: string) => void;
   handleSaveAs: () => Promise<void>;
   closeSaveAsModal: () => void;
 }
@@ -35,6 +38,7 @@ export function useSaveAsModal(params: UseSaveAsModalParams): UseSaveAsModalRetu
   const [saveAsSourceId, setSaveAsSourceId] = useState<string | null>(null);
   const [saveAsName, setSaveAsName] = useState('');
   const [saveAsType, setSaveAsType] = useState<VersionType>('technical');
+  const [saveAsLessonListId, setSaveAsLessonListId] = useState(AUTUMN_LESSON_LIST_ID);
   const [saveAsMondayDate, setSaveAsMondayDate] = useState<string>('');
   const [saveAsDays, setSaveAsDays] = useState<number>(5);
   const [isSavingAs, setIsSavingAs] = useState(false);
@@ -44,11 +48,13 @@ export function useSaveAsModal(params: UseSaveAsModalParams): UseSaveAsModalRetu
     currentName: string,
     sourceType: VersionType,
     e: React.MouseEvent,
+    lessonListId?: string,
   ) => {
     e.stopPropagation();
     setSaveAsSourceId(versionId);
     setSaveAsName(currentName);
     setSaveAsType(sourceType);
+    setSaveAsLessonListId(lessonListId ?? AUTUMN_LESSON_LIST_ID);
     setSaveAsMondayDate('');
     setSaveAsDays(settingsDaysPerWeek);
     setSaveAsModalOpen(true);
@@ -72,6 +78,7 @@ export function useSaveAsModal(params: UseSaveAsModalParams): UseSaveAsModalRetu
         saveAsType === 'weekly' && saveAsMondayDate ? new Date(saveAsMondayDate) : undefined,
         undefined,
         saveAsType === 'weekly' ? saveAsDays : undefined,
+        saveAsType === 'template' ? saveAsLessonListId : undefined,
       );
       await loadVersions();
       setSaveAsModalOpen(false);
@@ -84,7 +91,7 @@ export function useSaveAsModal(params: UseSaveAsModalParams): UseSaveAsModalRetu
     } finally {
       setIsSavingAs(false);
     }
-  }, [saveAsSourceId, saveAsName, saveAsType, saveAsMondayDate, saveAsDays, loadVersions]);
+  }, [saveAsSourceId, saveAsName, saveAsType, saveAsLessonListId, saveAsMondayDate, saveAsDays, loadVersions]);
 
   const closeSaveAsModal = useCallback(() => {
     setSaveAsModalOpen(false);
@@ -98,6 +105,7 @@ export function useSaveAsModal(params: UseSaveAsModalParams): UseSaveAsModalRetu
     saveAsSourceId,
     saveAsName, setSaveAsName,
     saveAsType, setSaveAsType,
+    saveAsLessonListId, setSaveAsLessonListId,
     saveAsMondayDate, setSaveAsMondayDate,
     saveAsDays, setSaveAsDays,
     isSavingAs,

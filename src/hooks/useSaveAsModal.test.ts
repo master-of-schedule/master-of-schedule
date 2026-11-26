@@ -47,9 +47,20 @@ describe('useSaveAsModal', () => {
       await result.current.handleSaveAs();
     });
 
-    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Техническое', 'technical', undefined, undefined, undefined);
+    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Техническое', 'technical', undefined, undefined, undefined, undefined);
     expect(result.current.saveAsModalOpen).toBe(false);
     expect(loadVersions).toHaveBeenCalledOnce();
+  });
+
+  it('passes the chosen lesson list when copying into a template', async () => {
+    const { result } = renderHook(() => useSaveAsModal(params));
+    act(() => {
+      result.current.handleOpenSaveAs('v-1', 'Техническое', 'technical', createMouseEvent(), 'fall');
+      result.current.setSaveAsType('template');
+      result.current.setSaveAsLessonListId('spring');
+    });
+    await act(async () => { await result.current.handleSaveAs(); });
+    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Техническое', 'template', undefined, undefined, undefined, 'spring');
   });
 
   it('handleSaveAs does not call duplicateVersion when name is empty for non-weekly', async () => {

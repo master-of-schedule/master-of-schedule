@@ -36,6 +36,7 @@ export type {
 
 // Versions
 export type { Version, VersionListItem, LessonStatus } from './versions';
+export type { LessonList } from './lessonLists';
 
 // Substitutions
 export type { Substitution } from './substitutions';

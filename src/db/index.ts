@@ -72,6 +72,9 @@ export {
   deleteLessonRequirement,
   bulkAddLessonRequirements,
   clearLessonRequirements,
+  getAllLessonLists,
+  renameLessonList,
+  copyLessonList,
   // Bulk operations
   replaceAllData,
   getAllData,

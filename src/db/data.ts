@@ -10,7 +10,40 @@ import type {
   SchoolClass,
   Group,
   LessonRequirement,
+  LessonList,
 } from '@/types';
+import { AUTUMN_LESSON_LIST_ID, AUTUMN_LESSON_LIST, copyRequirementsForList } from '@/logic/lessonLists';
+
+export async function getAllLessonLists(): Promise<LessonList[]> {
+  return db.lessonLists.orderBy('name').toArray();
+}
+
+export async function renameLessonList(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Введите название списка');
+  if (await db.lessonLists.where('name').equals(trimmed).first()) {
+    const current = await db.lessonLists.get(id);
+    if (current?.name !== trimmed) throw new Error('Список с таким названием уже существует');
+  }
+  await db.lessonLists.update(id, { name: trimmed });
+}
+
+export async function copyLessonList(sourceId: string, name: string): Promise<LessonList> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Введите название списка');
+  const source = await db.lessonLists.get(sourceId);
+  if (!source) throw new Error('Исходный список не найден');
+  if (await db.lessonLists.where('name').equals(trimmed).first()) {
+    throw new Error('Список с таким названием уже существует');
+  }
+  const list: LessonList = { id: generateId('lesson-list'), name: trimmed };
+  await db.transaction('rw', db.lessonLists, db.lessonRequirements, async () => {
+    await db.lessonLists.add(list);
+    const requirements = await db.lessonRequirements.where('lessonListId').equals(sourceId).toArray();
+    if (requirements.length) await db.lessonRequirements.bulkAdd(copyRequirementsForList(requirements, list.id, () => generateId('req')));
+  });
+  return list;
+}
 
 // ============ Teachers ============
 
@@ -238,7 +271,9 @@ export async function replaceAllData(data: {
       }
       if (data.lessonRequirements?.length) {
         await db.lessonRequirements.clear();
-        await db.lessonRequirements.bulkAdd(data.lessonRequirements);
+        await db.lessonRequirements.bulkAdd(data.lessonRequirements.map(req => ({
+          ...req, lessonListId: req.lessonListId ?? AUTUMN_LESSON_LIST_ID,
+        })));
       }
     }
   );
@@ -251,15 +286,17 @@ export async function replaceAllData(data: {
 export async function clearScheduleData(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.versions, db.classes, db.groups, db.lessonRequirements],
+    [db.versions, db.classes, db.groups, db.lessonRequirements, db.lessonLists],
     async () => {
       await db.versions.clear();
       await db.classes.clear();
       await db.groups.clear();
       await db.lessonRequirements.clear();
+      await db.lessonLists.clear();
+      await db.lessonLists.put({ ...AUTUMN_LESSON_LIST });
     }
   );
-  await db.settings.update('default', { activeTemplateId: null });
+  await db.settings.update('default', { activeTemplateId: null, selectedLessonListId: AUTUMN_LESSON_LIST_ID });
 }
 
 /**
@@ -271,14 +308,16 @@ export async function getAllData(): Promise<{
   classes: SchoolClass[];
   groups: Group[];
   lessonRequirements: LessonRequirement[];
+  lessonLists: LessonList[];
 }> {
-  const [teachers, rooms, classes, groups, lessonRequirements] = await Promise.all([
+  const [teachers, rooms, classes, groups, lessonRequirements, lessonLists] = await Promise.all([
     getAllTeachers(),
     getAllRooms(),
     getAllClasses(),
     getAllGroups(),
     getAllLessonRequirements(),
+    db.lessonLists.toArray(),
   ]);
 
-  return { teachers, rooms, classes, groups, lessonRequirements };
+  return { teachers, rooms, classes, groups, lessonRequirements, lessonLists };
 }

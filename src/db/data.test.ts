@@ -8,6 +8,7 @@ const mockDb = vi.hoisted(() => {
   const makeTable = () => ({
     clear: vi.fn().mockResolvedValue(undefined),
     bulkAdd: vi.fn().mockResolvedValue(undefined),
+    put: vi.fn().mockResolvedValue(undefined),
     update: vi.fn().mockResolvedValue(undefined),
   });
 
@@ -17,6 +18,7 @@ const mockDb = vi.hoisted(() => {
     classes: makeTable(),
     groups: makeTable(),
     lessonRequirements: makeTable(),
+    lessonLists: makeTable(),
     versions: makeTable(),
     settings: makeTable(),
     transaction: vi.fn(),
@@ -110,6 +112,7 @@ describe('clearScheduleData', () => {
     expect(mockDb.classes.clear).toHaveBeenCalled();
     expect(mockDb.groups.clear).toHaveBeenCalled();
     expect(mockDb.lessonRequirements.clear).toHaveBeenCalled();
+    expect(mockDb.lessonLists.clear).toHaveBeenCalled();
   });
 
   it('does NOT clear teachers', async () => {
@@ -124,6 +127,6 @@ describe('clearScheduleData', () => {
 
   it('resets activeTemplateId in settings', async () => {
     await clearScheduleData();
-    expect(mockDb.settings.update).toHaveBeenCalledWith('default', { activeTemplateId: null });
+    expect(mockDb.settings.update).toHaveBeenCalledWith('default', { activeTemplateId: null, selectedLessonListId: 'lesson-list-autumn' });
   });
 });

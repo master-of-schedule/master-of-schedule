@@ -29,6 +29,7 @@ function createExportData(overrides: Partial<ExportData> = {}): ExportData {
     classes: [],
     groups: [],
     lessonRequirements: [],
+    lessonLists: [{ id: 'lesson-list-autumn', name: 'Осень' }],
     scheduleVersions: [],
     ...overrides,
   };
@@ -625,7 +626,7 @@ describe('parseExportData', () => {
   });
 
   it('should compare schema versions numerically when rejecting newer files', () => {
-    const data = createExportData({ version: '3.11' });
+    const data = createExportData({ version: '3.12' });
     const json = JSON.stringify(data);
     expect(() => parseExportData(json)).toThrow('более новой версии');
   });
@@ -641,6 +642,31 @@ describe('parseExportData', () => {
     const json = JSON.stringify(data);
     const result = parseExportData(json);
     expect(result.version).toBe(CURRENT_SCHEMA_VERSION);
+  });
+
+  it('rejects a current-schema file with a version linked to a missing list', () => {
+    const data = createExportData({ scheduleVersions: [{
+      id: 'v1', lessonListId: 'missing', name: 'Шаблон', type: 'template', createdAt: new Date(), schedule: {}, substitutions: [],
+    }] });
+    expect(() => parseExportData(JSON.stringify(data))).toThrow('нарушены связи');
+  });
+
+  it('migrates existing requirements and versions into Осень without changing lesson IDs', () => {
+    const old = createExportData({
+      version: '3.10',
+      lessonRequirements: [{ id: 'old-req', type: 'class', classOrGroup: '5а', subject: 'Предмет', teacher: 'Учитель', countPerWeek: 1 }],
+      scheduleVersions: [{
+        id: 'old-version', name: 'Прежняя неделя', type: 'weekly', createdAt: new Date(),
+        schedule: { '5а': { Пн: { 1: { lessons: [{ id: 'placed', requirementId: 'old-req', subject: 'Предмет', teacher: 'Учитель', room: '101' }] } } } },
+        substitutions: [],
+      }],
+    });
+    const migrated = parseExportData(JSON.stringify(old));
+    expect(migrated.lessonLists).toEqual([{ id: 'lesson-list-autumn', name: 'Осень' }]);
+    expect(migrated.lessonRequirements[0]).toMatchObject({ id: 'old-req', lessonListId: 'lesson-list-autumn' });
+    expect(migrated.scheduleVersions[0].lessonListId).toBe('lesson-list-autumn');
+    expect(migrated.scheduleVersions[0].lessonListSnapshot?.[0].id).toBe('old-req');
+    expect(migrated.scheduleVersions[0].schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe('old-req');
   });
 
   it('should migrate 3.0 data through all versions to current', () => {
@@ -766,7 +792,7 @@ describe('parseExportData', () => {
 
     const result = parseExportData(JSON.stringify(data));
 
-    expect(result.version).toBe('3.10');
+    expect(result.version).toBe(CURRENT_SCHEMA_VERSION);
     expect(result.scheduleVersions[0].lessonStatuses).toBeUndefined();
     expect(result.scheduleVersions[0].removedLessons).toHaveLength(2);
     expect(result.scheduleVersions[0].removedLessons?.every(item => item.reason === 'completed')).toBe(true);
@@ -783,6 +809,7 @@ describe('importFromJson', () => {
       groups: [{ id: 'g1', name: '5а(д)', className: '5а', index: '1' }],
       lessonRequirements: [{
         id: 'lr1',
+        lessonListId: 'lesson-list-autumn',
         type: 'class',
         classOrGroup: '5а',
         subject: 'Математика',
@@ -791,6 +818,7 @@ describe('importFromJson', () => {
       }],
       scheduleVersions: [{
         id: 'v1',
+        lessonListId: 'lesson-list-autumn',
         name: 'Шаблон',
         type: 'template',
         createdAt: new Date(),
@@ -811,6 +839,7 @@ describe('importFromJson', () => {
       db.classes,
       db.groups,
       db.lessonRequirements,
+      db.lessonLists,
       db.versions,
       db.substitutions,
       db.settings,

@@ -10,6 +10,7 @@ import type {
   SchoolClass,
   Group,
   LessonRequirement,
+  LessonList,
   Version,
 } from '@/types';
 import { parseExportData } from '@/db/import-export';
@@ -19,6 +20,9 @@ import {
   getAllClasses,
   getAllGroups,
   getAllLessonRequirements,
+  getAllLessonLists,
+  renameLessonList as dbRenameLessonList,
+  copyLessonList as dbCopyLessonList,
   replaceAllData,
   getSettings,
   updateSettings,
@@ -48,6 +52,7 @@ import {
 import { usePartnerStore } from './partnerStore';
 import { indexBy } from '@/utils/indexBy';
 import { getRequirementClassName } from '@/utils/classNames';
+import { AUTUMN_LESSON_LIST_ID, AUTUMN_LESSON_LIST } from '@/logic/lessonLists';
 
 /** Removes the entry with the given id from a Record<string, T> keyed by a display name. */
 function deleteFromMapById<T extends { id: string }>(
@@ -102,6 +107,8 @@ interface DataState {
   classes: SchoolClass[];
   groups: Group[];
   lessonRequirements: LessonRequirement[];
+  lessonLists: LessonList[];
+  selectedLessonListId: string;
   customSubjects: string[];
   gapExcludedClasses: string[];
   daysPerWeek: number;
@@ -169,6 +176,9 @@ interface DataState {
   addRequirement: (req: Omit<LessonRequirement, 'id'>) => Promise<string>;
   updateRequirement: (id: string, data: Partial<LessonRequirement>) => Promise<void>;
   deleteRequirement: (id: string) => Promise<void>;
+  selectLessonList: (id: string) => Promise<void>;
+  renameLessonList: (id: string, name: string) => Promise<void>;
+  copyLessonList: (sourceId: string, name: string) => Promise<LessonList>;
 
   // Mutation actions - Subjects
   /**
@@ -197,6 +207,8 @@ export const useDataStore = create<DataState>((set, get) => ({
   classes: [],
   groups: [],
   lessonRequirements: [],
+  lessonLists: [{ ...AUTUMN_LESSON_LIST }],
+  selectedLessonListId: AUTUMN_LESSON_LIST_ID,
   customSubjects: [],
   gapExcludedClasses: [],
   daysPerWeek: 5,
@@ -215,12 +227,13 @@ export const useDataStore = create<DataState>((set, get) => ({
     set({ isLoading: true, error: null });
 
     try {
-      const [teachers, rooms, classes, groups, lessonRequirements, settings] = await Promise.all([
+      const [teachers, rooms, classes, groups, lessonRequirements, lessonLists, settings] = await Promise.all([
         getAllTeachers(),
         getAllRooms(),
         getAllClasses(),
         getAllGroups(),
         getAllLessonRequirements(),
+        getAllLessonLists(),
         getSettings(),
       ]);
 
@@ -234,6 +247,8 @@ export const useDataStore = create<DataState>((set, get) => ({
         classes,
         groups,
         lessonRequirements,
+        lessonLists,
+        selectedLessonListId: settings.selectedLessonListId ?? lessonLists[0]?.id ?? AUTUMN_LESSON_LIST_ID,
         customSubjects: settings.customSubjects ?? [],
         gapExcludedClasses: settings.gapExcludedClasses ?? [],
         daysPerWeek: settings.daysPerWeek ?? 5,
@@ -256,12 +271,13 @@ export const useDataStore = create<DataState>((set, get) => ({
   reloadData: async () => {
     set({ isLoaded: false, isLoading: false });
 
-    const [teachers, rooms, classes, groups, lessonRequirements, settings] = await Promise.all([
+    const [teachers, rooms, classes, groups, lessonRequirements, lessonLists, settings] = await Promise.all([
       getAllTeachers(),
       getAllRooms(),
       getAllClasses(),
       getAllGroups(),
       getAllLessonRequirements(),
+      getAllLessonLists(),
       getSettings(),
     ]);
 
@@ -275,6 +291,8 @@ export const useDataStore = create<DataState>((set, get) => ({
       classes,
       groups,
       lessonRequirements,
+      lessonLists,
+      selectedLessonListId: settings.selectedLessonListId ?? lessonLists[0]?.id ?? AUTUMN_LESSON_LIST_ID,
       customSubjects: settings.customSubjects ?? [],
       gapExcludedClasses: settings.gapExcludedClasses ?? [],
       daysPerWeek: settings.daysPerWeek ?? 5,
@@ -654,6 +672,24 @@ export const useDataStore = create<DataState>((set, get) => ({
     }));
   },
 
+  selectLessonList: async (id) => {
+    if (!get().lessonLists.some(list => list.id === id)) throw new Error('Список не найден');
+    await updateSettings({ selectedLessonListId: id });
+    set({ selectedLessonListId: id });
+  },
+
+  renameLessonList: async (id, name) => {
+    await dbRenameLessonList(id, name);
+    set(state => ({ lessonLists: state.lessonLists.map(list => list.id === id ? { ...list, name: name.trim() } : list) }));
+  },
+
+  copyLessonList: async (sourceId, name) => {
+    const list = await dbCopyLessonList(sourceId, name);
+    await get().reloadData();
+    await get().selectLessonList(list.id);
+    return list;
+  },
+
   // Mutation actions - Subjects
   renameSubject: async (oldName, newName) => {
     const trimmed = newName.trim();
@@ -762,6 +798,8 @@ export const useDataStore = create<DataState>((set, get) => ({
       classes: parsed.classes ?? [],
       groups: parsed.groups ?? [],
       lessonRequirements: parsed.lessonRequirements ?? [],
+      lessonLists: parsed.lessonLists ?? [{ ...AUTUMN_LESSON_LIST }],
+      selectedLessonListId: parsed.lessonLists?.[0]?.id ?? AUTUMN_LESSON_LIST_ID,
       isReadOnlyYear: true,
       readOnlyYearLabel: yearLabel,
       readOnlyVersions: parsed.scheduleVersions ?? [],

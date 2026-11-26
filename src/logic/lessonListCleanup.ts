@@ -16,7 +16,7 @@ export interface LessonListCleanupPlan {
  * Temporarily disabled for the comfort-version cycle (Z49-9).
  * Keep the comparison logic and tests intact for a later, less intrusive return.
  */
-export const LESSON_LIST_RECONCILIATION_ENABLED = false;
+export const LESSON_LIST_RECONCILIATION_ENABLED = true;
 
 export function shouldShowLessonListCleanupPrompt(
   plan: LessonListCleanupPlan,

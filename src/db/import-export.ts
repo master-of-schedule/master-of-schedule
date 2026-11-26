@@ -10,6 +10,7 @@ import type {
   SchoolClass,
   Group,
   LessonRequirement,
+  LessonList,
   Version,
   DayBans,
   Day,
@@ -22,10 +23,12 @@ import { inferRoomShortName } from '@/utils/roomUtils';
 import { getRequirementClassName } from '@/utils/classNames';
 import { migrateLegacyLessonStatuses } from '@/logic/weeklyLessonState';
 import { generateId } from '@/utils/generateId';
+import { migrateSingleLessonList, AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
+import { requirementsForList } from '@/logic/lessonLists';
 
 // ============ JSON Export/Import ============
 
-export const CURRENT_SCHEMA_VERSION = '3.10';
+export const CURRENT_SCHEMA_VERSION = '3.11';
 
 export interface ExportData {
   version: string;
@@ -35,10 +38,12 @@ export interface ExportData {
   classes: SchoolClass[];
   groups: Group[];
   lessonRequirements: LessonRequirement[];
+  lessonLists: LessonList[];
   scheduleVersions: Version[];
   settings?: {
     gapExcludedClasses?: string[];
     customSubjects?: string[];
+    selectedLessonListId?: string;
   };
 }
 
@@ -147,6 +152,11 @@ const migrations: Record<string, (data: ExportData) => ExportData> = {
       };
     }),
   }),
+  '3.10': (data) => ({
+    ...data,
+    version: '3.11',
+    ...migrateSingleLessonList(data.lessonRequirements ?? [], data.scheduleVersions ?? []),
+  }),
 };
 
 /**
@@ -192,6 +202,17 @@ export function parseExportData(jsonString: string): ExportData {
     migrated = migrateFn(migrated);
   }
 
+  if (!Array.isArray(migrated.lessonLists) || migrated.lessonLists.length === 0 ||
+      !Array.isArray(migrated.lessonRequirements) || !Array.isArray(migrated.scheduleVersions)) {
+    throw new Error('В файле отсутствуют списки занятий или расписания.');
+  }
+  const listIds = new Set(migrated.lessonLists.map(list => list.id));
+  if (listIds.size !== migrated.lessonLists.length ||
+      migrated.lessonLists.some(list => !list.id || !list.name?.trim()) ||
+      migrated.lessonRequirements.some(req => !listIds.has(req.lessonListId ?? '')) ||
+      migrated.scheduleVersions.some(version => !listIds.has(version.lessonListId ?? ''))) {
+    throw new Error('В файле нарушены связи расписаний со списками занятий.');
+  }
   return migrated;
 }
 
@@ -225,7 +246,7 @@ export async function exportToJson(): Promise<string> {
     const full = await getVersion(v.id);
     if (full) {
       const removedLessons = migrateLegacyLessonStatuses(
-        data.lessonRequirements,
+        requirementsForList(data.lessonRequirements, full.lessonListId),
         full.temporaryLessons ?? [],
         full.removedLessons ?? [],
         full.lessonStatuses,
@@ -243,6 +264,7 @@ export async function exportToJson(): Promise<string> {
     settings: {
       gapExcludedClasses: appSettings.gapExcludedClasses,
       customSubjects: appSettings.customSubjects,
+      selectedLessonListId: appSettings.selectedLessonListId,
     },
   };
 
@@ -262,30 +284,23 @@ export async function importFromJson(jsonString: string): Promise<void> {
     db.classes,
     db.groups,
     db.lessonRequirements,
+    db.lessonLists,
     db.versions,
     db.substitutions,
     db.settings,
   ], async () => {
-    if (data.teachers?.length) {
-      await db.teachers.clear();
-      await db.teachers.bulkAdd(data.teachers);
-    }
-    if (data.rooms?.length) {
-      await db.rooms.clear();
-      await db.rooms.bulkAdd(data.rooms);
-    }
-    if (data.classes?.length) {
-      await db.classes.clear();
-      await db.classes.bulkAdd(data.classes);
-    }
-    if (data.groups?.length) {
-      await db.groups.clear();
-      await db.groups.bulkAdd(data.groups);
-    }
-    if (data.lessonRequirements?.length) {
-      await db.lessonRequirements.clear();
-      await db.lessonRequirements.bulkAdd(data.lessonRequirements);
-    }
+    await db.teachers.clear();
+    await db.rooms.clear();
+    await db.classes.clear();
+    await db.groups.clear();
+    if (data.teachers.length) await db.teachers.bulkAdd(data.teachers);
+    if (data.rooms.length) await db.rooms.bulkAdd(data.rooms);
+    if (data.classes.length) await db.classes.bulkAdd(data.classes);
+    if (data.groups.length) await db.groups.bulkAdd(data.groups);
+    await db.lessonRequirements.clear();
+    await db.lessonLists.clear();
+    await db.lessonLists.bulkAdd(data.lessonLists);
+    await db.lessonRequirements.bulkAdd(data.lessonRequirements);
 
     await db.versions.clear();
     await db.substitutions.clear();
@@ -306,6 +321,9 @@ export async function importFromJson(jsonString: string): Promise<void> {
       daysPerWeek: currentSettings?.daysPerWeek ?? 5,
       lessonsPerDay: currentSettings?.lessonsPerDay ?? 8,
       activeTemplateId: activeTemplate?.id ?? null,
+      selectedLessonListId: data.settings?.selectedLessonListId && data.lessonLists.some(list => list.id === data.settings?.selectedLessonListId)
+        ? data.settings.selectedLessonListId
+        : data.lessonLists[0]?.id ?? AUTUMN_LESSON_LIST_ID,
       gapExcludedClasses: data.settings?.gapExcludedClasses ?? currentSettings?.gapExcludedClasses,
       customSubjects: data.settings?.customSubjects ?? currentSettings?.customSubjects,
     });
@@ -845,8 +863,12 @@ export function mergeLessonImportData(
  * Import data from Excel file
  */
 export async function importFromExcel(file: File): Promise<void> {
+  if (await db.lessonLists.count() > 1) {
+    throw new Error('В базе несколько списков занятий. Используйте «Загрузить список занятий» для выбранного списка.');
+  }
   const data = await parseExcelFile(file);
-  await replaceAllData(data);
+  const selectedLessonListId = (await getSettings()).selectedLessonListId ?? AUTUMN_LESSON_LIST_ID;
+  await replaceAllData({ ...data, lessonRequirements: data.lessonRequirements.map(req => ({ ...req, lessonListId: selectedLessonListId })) });
 }
 
 export async function importLessonListsFromExcel(file: File): Promise<void> {
@@ -856,7 +878,16 @@ export async function importLessonListsFromExcel(file: File): Promise<void> {
   }
 
   const current = await getAllData();
-  const merged = mergeLessonImportData(current, imported);
+  const selectedLessonListId = (await getSettings()).selectedLessonListId ?? AUTUMN_LESSON_LIST_ID;
+  const merged = mergeLessonImportData({
+    ...current,
+    lessonRequirements: requirementsForList(current.lessonRequirements, selectedLessonListId),
+  }, imported);
+  const otherRequirements = current.lessonRequirements.filter(req => req.lessonListId !== selectedLessonListId);
+  const mergedGroups = [...current.groups];
+  for (const group of merged.groups) {
+    if (!mergedGroups.some(existing => existing.name === group.name)) mergedGroups.push(group);
+  }
 
   await db.transaction(
     'rw',
@@ -867,9 +898,12 @@ export async function importLessonListsFromExcel(file: File): Promise<void> {
       await db.classes.clear();
       await db.classes.bulkAdd(merged.classes);
       await db.groups.clear();
-      await db.groups.bulkAdd(merged.groups);
+      await db.groups.bulkAdd(mergedGroups);
       await db.lessonRequirements.clear();
-      await db.lessonRequirements.bulkAdd(merged.lessonRequirements);
+      await db.lessonRequirements.bulkAdd([
+        ...otherRequirements,
+        ...merged.lessonRequirements.map(req => ({ ...req, lessonListId: selectedLessonListId })),
+      ]);
     }
   );
 }

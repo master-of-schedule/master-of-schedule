@@ -8,6 +8,7 @@ import type { Version, VersionType, VersionListItem, Schedule, Substitution, Les
 import { generateId } from '@/utils/generateId';
 import { forEachSlot } from '@/logic/traversal';
 import { migrateLegacyLessonStatuses } from '@/logic/weeklyLessonState';
+import { AUTUMN_LESSON_LIST_ID, requirementsForList, remapScheduleForLessonList } from '@/logic/lessonLists';
 
 /**
  * Create a new version
@@ -26,6 +27,8 @@ export async function createVersion(params: {
   mondayDate?: Date;
   baseTemplateId?: string;
   daysPerWeek?: number;
+  lessonListId?: string;
+  lessonListSnapshot?: LessonRequirement[];
 }): Promise<Version> {
   const version: Version = {
     id: generateId(),
@@ -44,6 +47,8 @@ export async function createVersion(params: {
     isActiveTemplate: false,
     baseTemplateId: params.baseTemplateId,
     daysPerWeek: params.daysPerWeek,
+    lessonListId: params.lessonListId ?? AUTUMN_LESSON_LIST_ID,
+    lessonListSnapshot: params.lessonListSnapshot ?? requirementsForList(await db.lessonRequirements.toArray(), params.lessonListId),
   };
 
   await db.versions.add(version);
@@ -76,6 +81,7 @@ export async function getVersionsByType(type: VersionType): Promise<VersionListI
     mondayDate: v.mondayDate,
     isActiveTemplate: v.isActiveTemplate,
     baseTemplateId: v.baseTemplateId,
+    lessonListId: v.lessonListId,
   }));
 }
 
@@ -94,6 +100,7 @@ export async function getAllVersions(): Promise<VersionListItem[]> {
     mondayDate: v.mondayDate,
     isActiveTemplate: v.isActiveTemplate,
     baseTemplateId: v.baseTemplateId,
+    lessonListId: v.lessonListId,
   }));
 }
 
@@ -119,6 +126,7 @@ export async function findVersionsUsingSubject(subject: string): Promise<Version
         mondayDate: version.mondayDate,
         isActiveTemplate: version.isActiveTemplate,
         baseTemplateId: version.baseTemplateId,
+        lessonListId: version.lessonListId,
       });
     }
   }
@@ -241,7 +249,8 @@ export async function duplicateVersion(
   newType?: VersionType,
   mondayDate?: Date,
   baseTemplateId?: string,
-  daysPerWeek?: number
+  daysPerWeek?: number,
+  targetLessonListId?: string,
 ): Promise<Version> {
   const source = await db.versions.get(sourceId);
   if (!source) {
@@ -252,7 +261,10 @@ export async function duplicateVersion(
   const templateId = newType === 'weekly' && source.type === 'template'
     ? sourceId
     : baseTemplateId;
-  const requirements = await db.lessonRequirements.toArray();
+  const allRequirements = await db.lessonRequirements.toArray();
+  const sourceListId = source.lessonListId ?? AUTUMN_LESSON_LIST_ID;
+  const destinationListId = targetLessonListId ?? sourceListId;
+  const requirements = requirementsForList(allRequirements, sourceListId);
   const removedLessons = migrateLegacyLessonStatuses(
     requirements,
     source.temporaryLessons ?? [],
@@ -264,7 +276,9 @@ export async function duplicateVersion(
   return createVersion({
     name: newName,
     type: newType ?? source.type,
-    schedule: JSON.parse(JSON.stringify(source.schedule)), // Deep clone
+    schedule: destinationListId === sourceListId
+      ? JSON.parse(JSON.stringify(source.schedule))
+      : remapScheduleForLessonList(source.schedule, requirements, requirementsForList(allRequirements, destinationListId)),
     substitutions: source.substitutions.map(s => ({ ...s })),
     temporaryLessons: source.temporaryLessons?.map(l => ({ ...l })),
     removedLessons: removedLessons.map(item => ({
@@ -278,5 +292,7 @@ export async function duplicateVersion(
     mondayDate: newType === 'weekly' ? mondayDate : source.mondayDate,
     baseTemplateId: templateId,
     daysPerWeek: newType === 'weekly' ? daysPerWeek : source.daysPerWeek,
+    lessonListId: destinationListId,
+    lessonListSnapshot: source.lessonListSnapshot ?? requirements,
   });
 }

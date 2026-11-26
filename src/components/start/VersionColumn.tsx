@@ -18,7 +18,7 @@ interface VersionColumnProps {
   onCreate: () => void;
   onDelete?: (id: string, e: React.MouseEvent) => void;
   onExport?: (id: string, e: React.MouseEvent) => void;
-  onSaveAs?: (id: string, name: string, type: VersionType, e: React.MouseEvent) => void;
+  onSaveAs?: (id: string, name: string, type: VersionType, e: React.MouseEvent, lessonListId?: string) => void;
   onSetActiveTemplate?: (id: string, e: React.MouseEvent) => void;
   renderDate?: (v: VersionListItem) => ReactNode;
 }
@@ -73,7 +73,7 @@ export function VersionColumn({
           versions.map((v) => {
             const menuItems: MenuItem[] = [
               ...(onExport ? [{ label: 'Экспорт', onClick: (e: React.MouseEvent) => onExport(v.id, e) }] : []),
-              ...(onSaveAs ? [{ label: 'Сохранить как', onClick: (e: React.MouseEvent) => onSaveAs(v.id, v.name, v.type, e) }] : []),
+              ...(onSaveAs ? [{ label: 'Сохранить как', onClick: (e: React.MouseEvent) => onSaveAs(v.id, v.name, v.type, e, v.lessonListId) }] : []),
               ...(onDelete ? [{ label: 'Удалить', onClick: (e: React.MouseEvent) => onDelete(v.id, e), variant: 'danger' as const }] : []),
             ];
 

@@ -45,6 +45,8 @@ import { HintBar } from '@/components/common/HintBar';
 import { useToast } from '@/components/common/toastContext';
 import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
+import { useActiveRequirements } from '@/hooks/useActiveRequirements';
+import { findLessonListChanges } from '@/logic/lessonLists';
 import styles from './EditorPage.module.css';
 
 export function EditorPage() {
@@ -72,19 +74,19 @@ export function EditorPage() {
   const movingLesson = getMovingLesson(interaction);
 
   const {
-    classes, gapExcludedClasses, requirements, teachers, rooms, isReadOnlyYear,
+    classes, gapExcludedClasses, teachers, rooms, isReadOnlyYear,
   } = useDataStore(useShallow((s) => ({
     classes: s.classes,
     gapExcludedClasses: s.gapExcludedClasses,
-    requirements: s.lessonRequirements,
     teachers: s.teachers,
     rooms: s.rooms,
     isReadOnlyYear: s.isReadOnlyYear,
   })));
+  const requirements = useActiveRequirements();
 
   const {
     assignLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
-    historyIndex, historyLength, schedule, versionId, versionType, versionName,
+    historyIndex, historyLength, schedule, versionId, versionType, versionName, lessonListId, lessonListSnapshot,
     isDirty, jsonIsDirty, markSaved, markJsonSaved, temporaryLessons,
     lessonStatuses, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek,
     removedLessons, sickLeaves, mergePartnerLesson,
@@ -102,6 +104,8 @@ export function EditorPage() {
     versionId: s.versionId,
     versionType: s.versionType,
     versionName: s.versionName,
+    lessonListId: s.lessonListId,
+    lessonListSnapshot: s.lessonListSnapshot,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
     markSaved: s.markSaved,
@@ -165,21 +169,24 @@ export function EditorPage() {
     ? editorDialog.dialog.data
     : null;
   const cleanupPlan = useMemo(
-    () => LESSON_LIST_RECONCILIATION_ENABLED
+    () => LESSON_LIST_RECONCILIATION_ENABLED && (versionType === 'template' || versionType === 'technical')
       ? findLessonListCleanupPlan(schedule, requirements, temporaryLessons)
       : { removals: [], missingCount: 0, excessCount: 0 },
-    [schedule, requirements, temporaryLessons]
+    [schedule, requirements, temporaryLessons, versionType]
   );
+  const listChanges = useMemo(() => findLessonListChanges(lessonListSnapshot, requirements), [lessonListSnapshot, requirements]);
+  const hasListChanges = listChanges.added.length + listChanges.removed.length + listChanges.changed.length > 0;
   const cleanupSignature = useMemo(
-    () => getLessonListCleanupSignature(cleanupPlan),
-    [cleanupPlan]
+    () => `${getLessonListCleanupSignature(cleanupPlan)}|${JSON.stringify(listChanges)}`,
+    [cleanupPlan, listChanges]
   );
   const shouldShowCleanupPrompt = shouldShowLessonListCleanupPrompt(
     cleanupPlan,
     isReadOnlyYear,
     cleanupSignature,
-    dismissedCleanupSignature
-  );
+    dismissedCleanupSignature,
+    versionType === 'template' || versionType === 'technical'
+  ) || (versionType !== 'weekly' && !isReadOnlyYear && hasListChanges && cleanupSignature !== dismissedCleanupSignature);
 
   useEffect(() => {
     setCleanupDeletionIds(new Set());
@@ -347,6 +354,8 @@ export function EditorPage() {
         const version = await createVersion({
           name,
           type: versionType,
+          lessonListId,
+          lessonListSnapshot,
           schedule,
           temporaryLessons,
           lessonStatuses,
@@ -365,7 +374,7 @@ export function EditorPage() {
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, versionId, versionName, versionType, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
+  }, [isSaving, versionId, versionName, versionType, lessonListId, lessonListSnapshot, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
 
   const handleSaveJson = useCallback(async () => {
     try {
@@ -1012,18 +1021,21 @@ export function EditorPage() {
               <Button variant="ghost" size="small" onClick={() => setDismissedCleanupSignature(cleanupSignature)}>
                 Закрыть
               </Button>
-              <Button variant="danger" size="small" onClick={() => handleDeleteCleanupSelection()}>
+              <Button variant="danger" size="small" disabled={cleanupDeletionIds.size === 0} onClick={() => handleDeleteCleanupSelection()}>
                 Удалить
               </Button>
             </div>
           }
         >
           <p className={styles.cleanupIntro}>
-            Отметьте занятия, которых больше нет в списке занятий, чтобы удалить их из сетки.
+            Сверка со связанным списком занятий. {cleanupPlan.removals.length > 0 ? 'Отметьте занятия, которые нужно убрать из сетки. ' : ''}«Закрыть» ничего не меняет.
           </p>
-          <div className={styles.cleanupSummary}>
+          {listChanges.added.length > 0 && <p>Добавлено в список: {listChanges.added.map(req => `${req.classOrGroup} — ${req.subject} (${req.countPerWeek})`).join(', ')}.</p>}
+          {listChanges.removed.length > 0 && <p>Удалено из списка: {listChanges.removed.map(req => `${req.classOrGroup} — ${req.subject}`).join(', ')}.</p>}
+          {listChanges.changed.length > 0 && <p>Изменено в списке: {listChanges.changed.map(({ before, after }) => `${before.classOrGroup} — ${before.subject} (${before.countPerWeek}) → ${after.subject} (${after.countPerWeek})`).join(', ')}.</p>}
+          {cleanupPlan.removals.length > 0 && <div className={styles.cleanupSummary}>
             <span>Отмечено к удалению: {cleanupDeletionIds.size}</span>
-          </div>
+          </div>}
           <div className={styles.cleanupList}>
             {cleanupPlan.removals.map((removal) => {
               const isMarkedForDeletion = cleanupDeletionIds.has(removal.lesson.id);

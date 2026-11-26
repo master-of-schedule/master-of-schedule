@@ -105,6 +105,15 @@
   outline: 2px solid rgba(255, 255, 255, 0.5);
 }
 
+.lessonListName {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
 .fileActions {
   display: flex;
   gap: var(--spacing-xs);

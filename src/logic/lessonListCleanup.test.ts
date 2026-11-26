@@ -188,8 +188,8 @@ describe('shouldShowLessonListCleanupPrompt', () => {
     excessCount: 0,
   };
 
-  it('keeps reconciliation hidden while the comfort-version flag is disabled', () => {
-    expect(shouldShowLessonListCleanupPrompt(plan, false, 'changed', null)).toBe(false);
+  it('shows reconciliation for enabled versions', () => {
+    expect(shouldShowLessonListCleanupPrompt(plan, false, 'changed', null)).toBe(true);
   });
 
   it('retains the original display rules for a future re-enable', () => {
