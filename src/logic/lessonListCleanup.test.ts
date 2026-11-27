@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LessonRequirement, Schedule, ScheduledLesson } from '@/types';
+import type { Day, LessonNumber, LessonRequirement, Schedule, ScheduledLesson } from '@/types';
 import {
   findLessonListCleanupPlan,
   getLessonListCleanupSignature,
@@ -165,6 +165,15 @@ describe('findLessonListCleanupPlan', () => {
     expect(plan.removals[0].reason).toBe('missing');
   });
 
+  it('matches a group lesson to its parent class and group', () => {
+    const schedule = makeSchedule([makeLesson({ group: '10а (д)', requirementId: 'group-req' })]);
+    const group = makeRequirement({
+      id: 'group-req', type: 'group', classOrGroup: '10а (д)', className: '10а',
+    });
+
+    expect(findLessonListCleanupPlan(schedule, [group], []).removals).toHaveLength(0);
+  });
+
   it('keeps a substitution that fulfills the original teacher requirement', () => {
     const schedule = makeSchedule([makeLesson({
       id: 'substitute-lesson',
@@ -198,6 +207,41 @@ describe('findLessonListCleanupPlan', () => {
     const temporary = makeRequirement({ id: 'temporary', teacher: 'Учитель Замена' });
 
     expect(findLessonListCleanupPlan(schedule, [], [temporary]).removals).toHaveLength(0);
+  });
+
+  it('shows only actionable mismatches across 700 requirements and 50 classes', () => {
+    const requirements: LessonRequirement[] = [];
+    const schedule: Schedule = {};
+    for (let index = 0; index < 700; index++) {
+      const className = `Класс ${Math.floor(index / 14) + 1}`;
+      const day: Day = index % 14 < 7 ? 'Пн' : 'Вт';
+      const lessonNum = (index % 7 + 1) as LessonNumber;
+      const req = makeRequirement({
+        id: `req-${index}`, classOrGroup: className,
+        subject: `Предмет ${index}`, teacher: `Учитель ${index}`, countPerWeek: 1,
+      });
+      requirements.push(req);
+      schedule[className] ??= {};
+      schedule[className][day] ??= {};
+      schedule[className][day]![lessonNum] = {
+        lessons: [makeLesson({
+          id: `lesson-${index}`, requirementId: req.id,
+          subject: req.subject, teacher: req.teacher,
+        })],
+      };
+    }
+    schedule['Класс 1'].Пн![8] = {
+      lessons: [makeLesson({
+        id: 'extra', requirementId: requirements[0].id,
+        subject: requirements[0].subject, teacher: requirements[0].teacher,
+      })],
+    };
+
+    const plan = findLessonListCleanupPlan(schedule, requirements.filter(req => req.id !== 'req-20'), []);
+
+    expect(plan.removals.map(item => item.lesson.id)).toEqual(['extra', 'lesson-20']);
+    expect(plan.missingCount).toBe(1);
+    expect(plan.excessCount).toBe(1);
   });
 
   it('builds a stable signature for prompt dismissal', () => {

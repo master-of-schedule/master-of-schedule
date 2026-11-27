@@ -367,6 +367,30 @@ describe('parseExcelWorkbook', () => {
 });
 
 describe('mergeLessonImportData', () => {
+  it('preserves a copied requirement lineage when Excel updates its weekly count', () => {
+    const requirement = {
+      id: 'spring-req', lessonListId: 'spring', originRequirementId: 'autumn-req',
+      type: 'class' as const, classOrGroup: '5-а', subject: 'Алгебра',
+      teacher: 'Учитель А', countPerWeek: 2,
+    };
+    const current = {
+      teachers: [], classes: [], groups: [], lessonRequirements: [requirement],
+    };
+    const imported = {
+      teachers: [], classes: [], groups: [],
+      lessonRequirements: [{
+        id: 'excel-req', type: 'class' as const, classOrGroup: '5-а', subject: 'Алгебра',
+        teacher: 'Учитель А', countPerWeek: 3,
+      }],
+    };
+
+    const result = mergeLessonImportData(current, imported);
+
+    expect(result.lessonRequirements[0]).toMatchObject({
+      id: 'spring-req', originRequirementId: 'autumn-req', countPerWeek: 3,
+    });
+  });
+
   it('replaces lesson lists while preserving stable data and adding missing entities', () => {
     const current = {
       teachers: [

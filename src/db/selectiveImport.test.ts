@@ -35,4 +35,35 @@ describe('selective transfer', () => {
     expect(plan.lessonRequirements).toHaveLength(1);
     expect(plan.conflicts).toContain('Учитель: Учитель А');
   });
+
+  it('preserves links between copied lists, lessons, and a weekly base template', () => {
+    const imported = source();
+    imported.lessonLists.push({ id: 'list2', name: 'Весна' });
+    imported.lessonRequirements.push({
+      ...imported.lessonRequirements[0], id: 'req2', lessonListId: 'list2', originRequirementId: 'req1',
+    });
+    imported.scheduleVersions.push({
+      ...imported.scheduleVersions[0], id: 'v2', lessonListId: 'list2', name: 'Весенний шаблон',
+      schedule: { '5а': { Пн: { 1: { lessons: [{
+        id: 'placed-spring', requirementId: 'req2', subject: 'Математика', teacher: 'Учитель А', room: '1',
+      }] } } } },
+    });
+    imported.scheduleVersions.push({
+      ...imported.scheduleVersions[1], id: 'week', type: 'weekly', name: 'Неделя', baseTemplateId: 'v2',
+    });
+    let next = 0;
+    const plan = planSelectiveTransfer(imported, {
+      teachers: [], rooms: [], classes: [], groups: [], lessonLists: [],
+    }, ['list1', 'list2'], ['v1', 'v2', 'week'], prefix => `${prefix}-${++next}`);
+
+    const autumn = plan.lessonRequirements.find(req => req.lessonListId === plan.lessonLists[0].id)!;
+    const spring = plan.lessonRequirements.find(req => req.lessonListId === plan.lessonLists[1].id)!;
+    const springTemplate = plan.versions.find(version => version.name === 'Весенний шаблон')!;
+    const weekly = plan.versions.find(version => version.name === 'Неделя')!;
+
+    expect(spring.originRequirementId).toBe(autumn.id);
+    expect(springTemplate.schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe(spring.id);
+    expect(weekly.baseTemplateId).toBe(springTemplate.id);
+    expect(weekly.lessonListId).toBe(springTemplate.lessonListId);
+  });
 });

@@ -862,6 +862,7 @@ export function mergeLessonImportData(
     return {
       ...requirement,
       id: existing?.id ?? generateId('req'),
+      originRequirementId: existing?.originRequirementId ?? requirement.originRequirementId,
     };
   });
 
