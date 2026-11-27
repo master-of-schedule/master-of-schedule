@@ -744,12 +744,10 @@ export function StartPage() {
             autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter') handleConfirmCreateName(); }}
           />
-          {createNameModalType === 'template' && <>
-            <label className={styles.saveAsLabel} htmlFor="create-list">Список занятий:</label>
-            <select id="create-list" className={styles.saveAsInput} value={createLessonListId} onChange={event => setCreateLessonListId(event.target.value)}>
-              {lessonLists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
-            </select>
-          </>}
+          <label className={styles.saveAsLabel} htmlFor="create-list">Список занятий:</label>
+          <select id="create-list" className={styles.saveAsInput} value={createLessonListId} onChange={event => setCreateLessonListId(event.target.value)}>
+            {lessonLists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+          </select>
           <div className={styles.saveAsActions}>
             <Button variant="ghost" onClick={() => setCreateNameModalOpen(false)} title="Отменить">
               Отмена
