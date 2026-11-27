@@ -47,7 +47,6 @@ async function loadVersionWithTemplate(versionId: string): Promise<{
   versionType: import('@/types').VersionType;
   versionName: string;
   lessonListId?: string;
-  lessonListSnapshot?: import('@/types').LessonRequirement[];
   mondayDate?: Date;
   versionDaysPerWeek?: number;
   substitutions: import('@/types').Substitution[];
@@ -85,7 +84,6 @@ async function loadVersionWithTemplate(versionId: string): Promise<{
     versionType: version.type,
     versionName: version.name,
     lessonListId: version.lessonListId,
-    lessonListSnapshot: version.lessonListSnapshot,
     mondayDate: version.mondayDate,
     versionDaysPerWeek: version.daysPerWeek,
     substitutions: version.substitutions,
@@ -487,7 +485,6 @@ export function StartPage() {
         versionType: v.type,
         versionName: v.name,
         lessonListId: v.lessonListId,
-        lessonListSnapshot: v.lessonListSnapshot,
         mondayDate: v.mondayDate,
         versionDaysPerWeek: v.daysPerWeek,
         substitutions: v.substitutions ?? [],

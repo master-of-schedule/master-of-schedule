@@ -172,6 +172,22 @@ describe('findLessonListCleanupPlan', () => {
     expect(getLessonListCleanupSignature(plan)).toBe('10а|Пн|1|0|lesson-1|missing');
   });
 
+  it('dismisses the remaining candidates after a selective deletion', () => {
+    const schedule = makeSchedule([
+      makeLesson({ id: 'lesson-1', subject: 'Старый предмет' }),
+      makeLesson({ id: 'lesson-2', subject: 'Другой старый предмет' }),
+    ]);
+    const initial = findLessonListCleanupPlan(schedule, [makeRequirement()], []);
+    expect(initial.removals).toHaveLength(2);
+
+    const afterDeletion = makeSchedule([makeLesson({ id: 'lesson-2', subject: 'Другой старый предмет' })]);
+    const remaining = findLessonListCleanupPlan(afterDeletion, [makeRequirement()], []);
+    const dismissedSignature = getLessonListCleanupSignature(remaining);
+
+    expect(remaining.removals).toHaveLength(1);
+    expect(shouldShowLessonListCleanupPrompt(remaining, false, dismissedSignature, dismissedSignature)).toBe(false);
+  });
+
 });
 
 describe('shouldShowLessonListCleanupPrompt', () => {
@@ -190,6 +206,12 @@ describe('shouldShowLessonListCleanupPrompt', () => {
 
   it('shows reconciliation for enabled versions', () => {
     expect(shouldShowLessonListCleanupPrompt(plan, false, 'changed', null)).toBe(true);
+  });
+
+  it('does not open a deletion dialog when the list changed but no placed lessons need removal', () => {
+    expect(shouldShowLessonListCleanupPrompt(
+      { removals: [], missingCount: 0, excessCount: 0 }, false, '', null,
+    )).toBe(false);
   });
 
   it('retains the original display rules for a future re-enable', () => {

@@ -17,8 +17,6 @@ export interface Version {
   id: string;
   /** The named lesson list used for this schedule. */
   lessonListId?: string;
-  /** Requirements seen by this version when its linked list was last chosen. */
-  lessonListSnapshot?: LessonRequirement[];
   /** User-provided name/comment */
   name: string;
   /** Schedule type: technical, template, or weekly */

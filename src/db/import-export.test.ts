@@ -665,8 +665,19 @@ describe('parseExportData', () => {
     expect(migrated.lessonLists).toEqual([{ id: 'lesson-list-autumn', name: 'Осень' }]);
     expect(migrated.lessonRequirements[0]).toMatchObject({ id: 'old-req', lessonListId: 'lesson-list-autumn' });
     expect(migrated.scheduleVersions[0].lessonListId).toBe('lesson-list-autumn');
-    expect(migrated.scheduleVersions[0].lessonListSnapshot?.[0].id).toBe('old-req');
     expect(migrated.scheduleVersions[0].schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe('old-req');
+    expect('lessonListSnapshot' in migrated.scheduleVersions[0]).toBe(false);
+  });
+
+  it('removes the oversized preview-only snapshot from a saved JSON without changing the schedule', () => {
+    const data = createExportData({ scheduleVersions: [{
+      id: 'v1', lessonListId: 'lesson-list-autumn', name: 'Шаблон', type: 'template',
+      createdAt: new Date(), substitutions: [], schedule: {},
+      lessonListSnapshot: [{ id: 'r1' }],
+    } as ExportData['scheduleVersions'][number]] });
+    const parsed = parseExportData(JSON.stringify(data));
+    expect(parsed.scheduleVersions[0].id).toBe('v1');
+    expect('lessonListSnapshot' in parsed.scheduleVersions[0]).toBe(false);
   });
 
   it('should migrate 3.0 data through all versions to current', () => {

@@ -131,12 +131,18 @@ export class TimetableDatabase extends Dexie {
     }).upgrade(async tx => {
       await tx.table('lessonLists').put({ ...AUTUMN_LESSON_LIST });
       await tx.table('lessonRequirements').toCollection().modify({ lessonListId: AUTUMN_LESSON_LIST_ID });
-      const requirements = await tx.table('lessonRequirements').toArray();
       await tx.table('versions').toCollection().modify((version: Version) => {
         version.lessonListId = AUTUMN_LESSON_LIST_ID;
-        version.lessonListSnapshot = requirements.map((req: LessonRequirement) => ({ ...req }));
       });
       await tx.table('settings').toCollection().modify({ selectedLessonListId: AUTUMN_LESSON_LIST_ID });
+    });
+
+    // The first preview stored a full requirement snapshot in every version.
+    // Remove it for existing preview users without touching schedule/list links.
+    this.version(7).stores({}).upgrade(async tx => {
+      await tx.table('versions').toCollection().modify((version: { lessonListSnapshot?: unknown }) => {
+        delete version.lessonListSnapshot;
+      });
     });
   }
 }

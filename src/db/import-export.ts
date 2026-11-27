@@ -213,7 +213,14 @@ export function parseExportData(jsonString: string): ExportData {
       migrated.scheduleVersions.some(version => !listIds.has(version.lessonListId ?? ''))) {
     throw new Error('В файле нарушены связи расписаний со списками занятий.');
   }
-  return migrated;
+  return {
+    ...migrated,
+    scheduleVersions: migrated.scheduleVersions.map(version => {
+      const cleaned = { ...version } as Version & { lessonListSnapshot?: unknown };
+      delete cleaned.lessonListSnapshot;
+      return cleaned;
+    }),
+  };
 }
 
 /**
@@ -245,6 +252,8 @@ export async function exportToJson(): Promise<string> {
   for (const v of versions) {
     const full = await getVersion(v.id);
     if (full) {
+      const cleanVersion = { ...full } as Version & { lessonListSnapshot?: unknown };
+      delete cleanVersion.lessonListSnapshot;
       const removedLessons = migrateLegacyLessonStatuses(
         requirementsForList(data.lessonRequirements, full.lessonListId),
         full.temporaryLessons ?? [],
@@ -252,7 +261,7 @@ export async function exportToJson(): Promise<string> {
         full.lessonStatuses,
         generateId,
       );
-      fullVersions.push({ ...full, removedLessons, lessonStatuses: undefined });
+      fullVersions.push({ ...cleanVersion, removedLessons, lessonStatuses: undefined });
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LessonRequirement, Schedule } from '@/types';
-import { copyRequirementsForList, findLessonListChanges, remapScheduleForLessonList, requirementsForList } from './lessonLists';
+import { copyRequirementsForList, remapScheduleForLessonList, requirementsForList } from './lessonLists';
 
 const requirement = (overrides: Partial<LessonRequirement> = {}): LessonRequirement => ({
   id: 'old', lessonListId: 'fall', type: 'group', classOrGroup: '5а(1)', className: '5а',
@@ -44,16 +44,4 @@ describe('named lesson lists', () => {
     expect(remapScheduleForLessonList(original, source, duplicates)['5а'].Пн?.[1]?.lessons[0].requirementId).toBe('old');
   });
 
-  it('identifies added, removed and changed requirements after switching lists', () => {
-    const before = [requirement(), requirement({ id: 'removed', subject: 'Физика' })];
-    const after = [
-      ...copyRequirementsForList([before[0]], 'spring', () => 'copy').map(req => ({ ...req, countPerWeek: 3 })),
-      requirement({ id: 'added', lessonListId: 'spring', subject: 'Химия' }),
-    ];
-    const changes = findLessonListChanges(before, after);
-    expect(changes.changed).toHaveLength(1);
-    expect(changes.changed[0].after.countPerWeek).toBe(3);
-    expect(changes.removed.map(req => req.id)).toEqual(['removed']);
-    expect(changes.added.map(req => req.id)).toEqual(['added']);
-  });
 });

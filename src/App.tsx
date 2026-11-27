@@ -133,7 +133,6 @@ export function App() {
           name,
           type: s.versionType,
           lessonListId: s.lessonListId,
-          lessonListSnapshot: s.lessonListSnapshot,
           schedule: s.schedule,
           temporaryLessons: s.temporaryLessons,
           lessonStatuses: s.lessonStatuses,

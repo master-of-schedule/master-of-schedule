@@ -12,10 +12,7 @@ export interface LessonListCleanupPlan {
   excessCount: number;
 }
 
-/**
- * Temporarily disabled for the comfort-version cycle (Z49-9).
- * Keep the comparison logic and tests intact for a later, less intrusive return.
- */
+/** Reconcile placed lessons against the linked list in template and technical versions. */
 export const LESSON_LIST_RECONCILIATION_ENABLED = true;
 
 export function shouldShowLessonListCleanupPrompt(

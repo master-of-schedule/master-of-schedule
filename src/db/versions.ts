@@ -28,7 +28,6 @@ export async function createVersion(params: {
   baseTemplateId?: string;
   daysPerWeek?: number;
   lessonListId?: string;
-  lessonListSnapshot?: LessonRequirement[];
 }): Promise<Version> {
   const version: Version = {
     id: generateId(),
@@ -48,7 +47,6 @@ export async function createVersion(params: {
     baseTemplateId: params.baseTemplateId,
     daysPerWeek: params.daysPerWeek,
     lessonListId: params.lessonListId ?? AUTUMN_LESSON_LIST_ID,
-    lessonListSnapshot: params.lessonListSnapshot ?? requirementsForList(await db.lessonRequirements.toArray(), params.lessonListId),
   };
 
   await db.versions.add(version);
@@ -293,6 +291,5 @@ export async function duplicateVersion(
     baseTemplateId: templateId,
     daysPerWeek: newType === 'weekly' ? daysPerWeek : source.daysPerWeek,
     lessonListId: destinationListId,
-    lessonListSnapshot: source.lessonListSnapshot ?? requirements,
   });
 }

@@ -48,7 +48,6 @@ interface ScheduleState {
   versionType: VersionType;
   versionName: string;
   lessonListId: string;
-  lessonListSnapshot: LessonRequirement[];
   mondayDate: Date | null; // For weekly schedules
   versionDaysPerWeek: number | null; // Per-version day count override (weekly schedules)
   isDirty: boolean;
@@ -192,7 +191,6 @@ interface ScheduleState {
     versionType: VersionType;
     versionName: string;
     lessonListId?: string;
-    lessonListSnapshot?: LessonRequirement[];
     mondayDate?: Date;
     versionDaysPerWeek?: number;
     substitutions?: Substitution[];
@@ -323,7 +321,6 @@ export const useScheduleStore = create<ScheduleState>()(
     versionType: 'technical',
     versionName: 'Новое расписание',
     lessonListId: AUTUMN_LESSON_LIST_ID,
-    lessonListSnapshot: [],
     mondayDate: null,
     versionDaysPerWeek: null,
     isDirty: false,
@@ -907,7 +904,6 @@ export const useScheduleStore = create<ScheduleState>()(
         versionType: type,
         versionName: name?.trim() || 'Новое расписание',
         lessonListId: lessonListId ?? useDataStore.getState().selectedLessonListId,
-        lessonListSnapshot: requirementsForList(useDataStore.getState().lessonRequirements, lessonListId ?? useDataStore.getState().selectedLessonListId),
         mondayDate: mondayDate ?? null,
         versionDaysPerWeek: daysPerWeek ?? null,
         isDirty: false,
@@ -926,7 +922,7 @@ export const useScheduleStore = create<ScheduleState>()(
     },
 
     // Load existing schedule
-    loadSchedule: ({ schedule, versionId, versionType, versionName, lessonListId, lessonListSnapshot, mondayDate, versionDaysPerWeek, substitutions, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, baseTemplateId, baseTemplateSchedule }) => {
+    loadSchedule: ({ schedule, versionId, versionType, versionName, lessonListId, mondayDate, versionDaysPerWeek, substitutions, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, baseTemplateId, baseTemplateSchedule }) => {
       const migratedRemovedLessons = migrateLegacyLessonStatuses(
         requirementsForList(useDataStore.getState().lessonRequirements, lessonListId),
         temporaryLessons ?? [],
@@ -950,7 +946,6 @@ export const useScheduleStore = create<ScheduleState>()(
         versionType,
         versionName,
         lessonListId: lessonListId ?? AUTUMN_LESSON_LIST_ID,
-        lessonListSnapshot: lessonListSnapshot ?? requirementsForList(useDataStore.getState().lessonRequirements, lessonListId),
         mondayDate: mondayDate ?? null,
         versionDaysPerWeek: versionDaysPerWeek ?? null,
         isDirty: false,

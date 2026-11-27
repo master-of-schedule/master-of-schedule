@@ -75,12 +75,6 @@ export function planSelectiveTransfer(
     createdAt: new Date(),
     mondayDate: version.mondayDate ? new Date(version.mondayDate) : undefined,
     lessonListId: listIdMap.get(version.lessonListId!)!,
-    lessonListSnapshot: version.lessonListSnapshot?.map(req => ({
-      ...req,
-      id: requirementIdMap.get(req.id) ?? req.id,
-      lessonListId: listIdMap.get(req.lessonListId ?? '') ?? listIdMap.get(version.lessonListId!)!,
-      originRequirementId: req.originRequirementId ? requirementIdMap.get(req.originRequirementId) ?? req.originRequirementId : undefined,
-    })),
     isActiveTemplate: false,
     baseTemplateId: version.baseTemplateId ? versionIdMap.get(version.baseTemplateId) : undefined,
     schedule: remapSchedule(version.schedule, requirementIdMap),

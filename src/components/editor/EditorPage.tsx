@@ -46,7 +46,6 @@ import { useToast } from '@/components/common/toastContext';
 import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
 import { useActiveRequirements } from '@/hooks/useActiveRequirements';
-import { findLessonListChanges } from '@/logic/lessonLists';
 import styles from './EditorPage.module.css';
 
 export function EditorPage() {
@@ -86,7 +85,7 @@ export function EditorPage() {
 
   const {
     assignLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
-    historyIndex, historyLength, schedule, versionId, versionType, versionName, lessonListId, lessonListSnapshot,
+    historyIndex, historyLength, schedule, versionId, versionType, versionName, lessonListId,
     isDirty, jsonIsDirty, markSaved, markJsonSaved, temporaryLessons,
     lessonStatuses, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek,
     removedLessons, sickLeaves, mergePartnerLesson,
@@ -105,7 +104,6 @@ export function EditorPage() {
     versionType: s.versionType,
     versionName: s.versionName,
     lessonListId: s.lessonListId,
-    lessonListSnapshot: s.lessonListSnapshot,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
     markSaved: s.markSaved,
@@ -174,11 +172,9 @@ export function EditorPage() {
       : { removals: [], missingCount: 0, excessCount: 0 },
     [schedule, requirements, temporaryLessons, versionType]
   );
-  const listChanges = useMemo(() => findLessonListChanges(lessonListSnapshot, requirements), [lessonListSnapshot, requirements]);
-  const hasListChanges = listChanges.added.length + listChanges.removed.length + listChanges.changed.length > 0;
   const cleanupSignature = useMemo(
-    () => `${getLessonListCleanupSignature(cleanupPlan)}|${JSON.stringify(listChanges)}`,
-    [cleanupPlan, listChanges]
+    () => getLessonListCleanupSignature(cleanupPlan),
+    [cleanupPlan]
   );
   const shouldShowCleanupPrompt = shouldShowLessonListCleanupPrompt(
     cleanupPlan,
@@ -186,7 +182,7 @@ export function EditorPage() {
     cleanupSignature,
     dismissedCleanupSignature,
     versionType === 'template' || versionType === 'technical'
-  ) || (versionType !== 'weekly' && !isReadOnlyYear && hasListChanges && cleanupSignature !== dismissedCleanupSignature);
+  );
 
   useEffect(() => {
     setCleanupDeletionIds(new Set());
@@ -320,10 +316,11 @@ export function EditorPage() {
         lessonNum: removal.lessonNum,
         lessonIndex: removal.lessonIndex,
       })));
+      const remaining = findLessonListCleanupPlan(useScheduleStore.getState().schedule, requirements, temporaryLessons);
+      setDismissedCleanupSignature(getLessonListCleanupSignature(remaining));
       showToast(`Удалено из сетки: ${toRemove.length}`, 'success');
     }
-    setDismissedCleanupSignature(null);
-  }, [cleanupDeletionIds, cleanupPlan.removals, removeLessons, showToast]);
+  }, [cleanupDeletionIds, cleanupPlan.removals, removeLessons, requirements, temporaryLessons, showToast]);
 
   const toggleCleanupDeletion = useCallback((lessonId: string) => {
     setCleanupDeletionIds((current) => {
@@ -355,7 +352,6 @@ export function EditorPage() {
           name,
           type: versionType,
           lessonListId,
-          lessonListSnapshot,
           schedule,
           temporaryLessons,
           lessonStatuses,
@@ -374,7 +370,7 @@ export function EditorPage() {
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, versionId, versionName, versionType, lessonListId, lessonListSnapshot, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
+  }, [isSaving, versionId, versionName, versionType, lessonListId, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
 
   const handleSaveJson = useCallback(async () => {
     try {
@@ -1028,14 +1024,11 @@ export function EditorPage() {
           }
         >
           <p className={styles.cleanupIntro}>
-            Сверка со связанным списком занятий. {cleanupPlan.removals.length > 0 ? 'Отметьте занятия, которые нужно убрать из сетки. ' : ''}«Закрыть» ничего не меняет.
+            Сверка со связанным списком занятий. Отметьте занятия, которые нужно убрать из сетки. «Закрыть» ничего не меняет.
           </p>
-          {listChanges.added.length > 0 && <p>Добавлено в список: {listChanges.added.map(req => `${req.classOrGroup} — ${req.subject} (${req.countPerWeek})`).join(', ')}.</p>}
-          {listChanges.removed.length > 0 && <p>Удалено из списка: {listChanges.removed.map(req => `${req.classOrGroup} — ${req.subject}`).join(', ')}.</p>}
-          {listChanges.changed.length > 0 && <p>Изменено в списке: {listChanges.changed.map(({ before, after }) => `${before.classOrGroup} — ${before.subject} (${before.countPerWeek}) → ${after.subject} (${after.countPerWeek})`).join(', ')}.</p>}
-          {cleanupPlan.removals.length > 0 && <div className={styles.cleanupSummary}>
+          <div className={styles.cleanupSummary}>
             <span>Отмечено к удалению: {cleanupDeletionIds.size}</span>
-          </div>}
+          </div>
           <div className={styles.cleanupList}>
             {cleanupPlan.removals.map((removal) => {
               const isMarkedForDeletion = cleanupDeletionIds.has(removal.lesson.id);
