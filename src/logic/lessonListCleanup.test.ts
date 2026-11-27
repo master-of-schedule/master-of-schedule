@@ -165,6 +165,41 @@ describe('findLessonListCleanupPlan', () => {
     expect(plan.removals[0].reason).toBe('missing');
   });
 
+  it('keeps a substitution that fulfills the original teacher requirement', () => {
+    const schedule = makeSchedule([makeLesson({
+      id: 'substitute-lesson',
+      requirementId: 'substitute-teacher',
+      teacher: 'Учитель Замена',
+      originalTeacher: 'Иванова Т.С.',
+      isSubstitution: true,
+    })]);
+
+    expect(findLessonListCleanupPlan(schedule, [makeRequirement()], []).removals).toHaveLength(0);
+    expect(findLessonListCleanupPlan(schedule, [], []).removals).toMatchObject([
+      { lesson: { id: 'substitute-lesson' }, reason: 'missing' },
+    ]);
+  });
+
+  it('counts a substitute against the original lesson limit', () => {
+    const schedule = makeSchedule([
+      makeLesson({ id: 'original-1' }),
+      makeLesson({ id: 'original-2' }),
+      makeLesson({ id: 'substitute', teacher: 'Учитель Замена', originalTeacher: 'Иванова Т.С.', isSubstitution: true }),
+    ]);
+    const plan = findLessonListCleanupPlan(schedule, [makeRequirement({ countPerWeek: 2 })], []);
+
+    expect(plan.removals).toMatchObject([{ lesson: { id: 'substitute' }, reason: 'excess' }]);
+  });
+
+  it('allows a separate temporary substitute lesson when the original requirement is absent', () => {
+    const schedule = makeSchedule([makeLesson({
+      teacher: 'Учитель Замена', originalTeacher: 'Иванова Т.С.', isSubstitution: true,
+    })]);
+    const temporary = makeRequirement({ id: 'temporary', teacher: 'Учитель Замена' });
+
+    expect(findLessonListCleanupPlan(schedule, [], [temporary]).removals).toHaveLength(0);
+  });
+
   it('builds a stable signature for prompt dismissal', () => {
     const schedule = makeSchedule([makeLesson()]);
     const plan = findLessonListCleanupPlan(schedule, [], []);
