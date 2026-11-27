@@ -65,5 +65,22 @@ describe('selective transfer', () => {
     expect(springTemplate.schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe(spring.id);
     expect(weekly.baseTemplateId).toBe(springTemplate.id);
     expect(weekly.lessonListId).toBe(springTemplate.lessonListId);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it('warns before transferring a weekly version without its source template', () => {
+    const imported = source();
+    imported.scheduleVersions.push({
+      ...imported.scheduleVersions[0], id: 'week', type: 'weekly',
+      name: 'Неделя', baseTemplateId: 'v1',
+    });
+
+    const plan = planSelectiveTransfer(imported, {
+      teachers: [], rooms: [], classes: [], groups: [], lessonLists: [],
+    }, ['list1'], ['week']);
+
+    expect(plan.versions).toHaveLength(1);
+    expect(plan.versions[0].baseTemplateId).toBeUndefined();
+    expect(plan.warnings).toContain('Неделя: исходный шаблон не будет перенесён; сравнение изменений с шаблоном будет недоступно.');
   });
 });

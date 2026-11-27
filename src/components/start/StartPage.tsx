@@ -39,6 +39,12 @@ import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
 import styles from './StartPage.module.css';
 import type { Schedule } from '@/types';
 
+const VERSION_TYPE_LABELS: Record<VersionType, string> = {
+  technical: 'Техническое',
+  template: 'Шаблон',
+  weekly: 'На неделю',
+};
+
 /**
  * Helper to load version with its base template (for weekly schedules)
  */
@@ -932,19 +938,23 @@ export function StartPage() {
             <input type="checkbox" checked={transferListIds.includes(list.id)} onChange={event => {
               setTransferListIds(ids => event.target.checked ? [...ids, list.id] : ids.filter(id => id !== list.id));
               setTransferPlan(null);
-            }} /> {list.name} ({transferSource.lessonRequirements.filter(req => req.lessonListId === list.id).length} занятий)
+            }} /> {list.name} (занятия: {transferSource.lessonRequirements.filter(req => req.lessonListId === list.id).length})
           </label>)}
           <strong>Расписания:</strong>
           {transferSource.scheduleVersions.filter(version => transferListIds.includes(version.lessonListId ?? '')).map(version => <label key={version.id}>
             <input type="checkbox" checked={transferVersionIds.includes(version.id)} onChange={event => {
               setTransferVersionIds(ids => event.target.checked ? [...ids, version.id] : ids.filter(id => id !== version.id));
               setTransferPlan(null);
-            }} /> {version.name} ({version.type})
+            }} /> {version.name} ({VERSION_TYPE_LABELS[version.type]})
           </label>)}
           {transferPlan && <div role="status">
-            <p>Будет добавлено: {transferPlan.lessonLists.map(list => list.name).join(', ')}; {transferPlan.lessonRequirements.length} занятий; {transferPlan.versions.length} расписаний.</p>
+            <p>Списки занятий: {transferPlan.lessonLists.map(list => list.name).join(', ')}. Занятия: {transferPlan.lessonRequirements.length}. Расписания: {transferPlan.versions.length}.</p>
             <p>Новые учителя: {transferPlan.teachers.length}, классы: {transferPlan.classes.length}, кабинеты: {transferPlan.rooms.length}, группы: {transferPlan.groups.length}.</p>
             {transferPlan.conflicts.length > 0 && <p>Совпадающие имена с разными данными (останутся местные записи): {transferPlan.conflicts.join(', ')}.</p>}
+            {transferPlan.warnings.length > 0 && <div role="note">
+              <strong>Обратите внимание:</strong>
+              <ul>{transferPlan.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+            </div>}
           </div>}
           <div className={styles.saveAsActions}>
             <Button variant="ghost" onClick={() => { setTransferSource(null); setTransferPlan(null); }}>Закрыть</Button>

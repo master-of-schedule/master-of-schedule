@@ -13,6 +13,7 @@ export interface SelectiveTransferPlan {
   classes: SchoolClass[];
   groups: Group[];
   conflicts: string[];
+  warnings: string[];
 }
 
 function remapSchedule(schedule: Schedule, ids: Map<string, string>): Schedule {
@@ -68,6 +69,14 @@ export function planSelectiveTransfer(
   const versionIdMap = new Map<string, string>();
   const sourceVersions = source.scheduleVersions.filter(v => selectedVersions.has(v.id) && selectedLists.has(v.lessonListId ?? ''));
   for (const version of sourceVersions) versionIdMap.set(version.id, nextId('version'));
+  const sourceVersionById = new Map(sourceVersions.map(version => [version.id, version]));
+  const transferredBaseTemplateId = (version: Version): string | undefined => {
+    const base = version.baseTemplateId ? sourceVersionById.get(version.baseTemplateId) : undefined;
+    return base?.type === 'template' && base.lessonListId === version.lessonListId
+      ? versionIdMap.get(base.id)
+      : undefined;
+  };
+  const warnings: string[] = [];
   const versions = sourceVersions.map(version => ({
     ...version,
     id: versionIdMap.get(version.id)!,
@@ -76,7 +85,7 @@ export function planSelectiveTransfer(
     mondayDate: version.mondayDate ? new Date(version.mondayDate) : undefined,
     lessonListId: listIdMap.get(version.lessonListId!)!,
     isActiveTemplate: false,
-    baseTemplateId: version.baseTemplateId ? versionIdMap.get(version.baseTemplateId) : undefined,
+    baseTemplateId: transferredBaseTemplateId(version),
     schedule: remapSchedule(version.schedule, requirementIdMap),
     temporaryLessons: version.temporaryLessons?.map(req => ({ ...req })),
     removedLessons: version.removedLessons?.map(item => ({
@@ -86,6 +95,11 @@ export function planSelectiveTransfer(
       lesson: { ...item.lesson, requirementId: requirementIdMap.get(item.lesson.requirementId) ?? item.lesson.requirementId },
     })),
   }));
+  for (const version of sourceVersions) {
+    if (version.type === 'weekly' && version.baseTemplateId && !transferredBaseTemplateId(version)) {
+      warnings.push(`${version.name}: исходный шаблон не будет перенесён; сравнение изменений с шаблоном будет недоступно.`);
+    }
+  }
 
   const conflicts: string[] = [];
   function missingByName<T extends { id: string }>(items: T[], local: T[], key: (item: T) => string, kind: string, prefix: string): T[] {
@@ -101,7 +115,7 @@ export function planSelectiveTransfer(
     });
   }
   return {
-    lessonLists, lessonRequirements, versions, conflicts,
+    lessonLists, lessonRequirements, versions, conflicts, warnings,
     teachers: missingByName(source.teachers, current.teachers, item => item.name, 'Учитель', 'teacher'),
     rooms: missingByName(source.rooms, current.rooms, item => item.shortName, 'Кабинет', 'room'),
     classes: missingByName(source.classes, current.classes, item => item.name, 'Класс', 'class'),
