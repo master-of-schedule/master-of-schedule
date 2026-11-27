@@ -4,7 +4,7 @@
  */
 
 import { useState, useCallback, useEffect } from 'react';
-import type { VersionListItem, VersionType, LessonStatus, RemovedLesson, SickLeave } from '@/types';
+import type { Version, VersionListItem, VersionType, LessonStatus, RemovedLesson, SickLeave } from '@/types';
 import { useDataStore, useUIStore, useScheduleStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -35,6 +35,7 @@ import { useCreateWeeklyModal } from '@/hooks/useCreateWeeklyModal';
 import { useJsonImportModal } from '@/hooks/useJsonImportModal';
 import { formatWeekShort } from '@/utils/dateFormat';
 import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
+import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
 import styles from './StartPage.module.css';
 import type { Schedule } from '@/types';
 
@@ -67,15 +68,10 @@ async function loadVersionWithTemplate(versionId: string): Promise<{
   // Active template is primary (user's current intent), baseTemplateId is fallback
   if (version.type === 'weekly') {
     const activeTemplate = await getActiveTemplate();
-    const templateId = activeTemplate && activeTemplate.lessonListId === version.lessonListId
-      ? activeTemplate.id
-      : version.baseTemplateId;
-    if (templateId) {
-      const baseTemplate = await getVersion(templateId);
-      if (baseTemplate) {
-        baseTemplateSchedule = baseTemplate.schedule;
-      }
-    }
+    const savedTemplate = version.baseTemplateId ? await getVersion(version.baseTemplateId) : undefined;
+    baseTemplateSchedule = selectWeeklyBaseTemplate(
+      version, [activeTemplate, savedTemplate].filter((candidate): candidate is Version => !!candidate)
+    )?.schedule;
   }
 
   return {
@@ -493,6 +489,7 @@ export function StartPage() {
         removedLessons: v.removedLessons,
         sickLeaves: v.sickLeaves,
         baseTemplateId: v.baseTemplateId,
+        baseTemplateSchedule: selectWeeklyBaseTemplate(v, readOnlyVersions)?.schedule,
       });
       const firstClass = pickFirstClass();
       if (firstClass) setCurrentClass(firstClass);
