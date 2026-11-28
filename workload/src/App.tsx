@@ -12,6 +12,7 @@ import { useDownloadFolder, isFileSystemAccessSupported } from './hooks/useDownl
 import { useToast } from './hooks/useToast';
 import { ToastContainer } from './components/ToastContainer';
 import { checkForUpdate } from './logic/updateCheck';
+import { exitAfterConfirmedSave, type SaveResult } from './logic/saveExit';
 import styles from './App.module.css';
 
 const IS_TAURI = '__TAURI_INTERNALS__' in window;
@@ -150,43 +151,52 @@ export function App() {
     await writable.close();
   }
 
-  async function handleSave() {
-    if (IS_TAURI) {
-      const { save } = await import('@tauri-apps/plugin-dialog');
-      const path = await save({
-        defaultPath: buildFilename(),
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-      });
-      if (!path) return; // user cancelled
-      const { writeTextFile } = await import('@tauri-apps/plugin-fs');
-      const blob = buildBackupBlob();
-      await writeTextFile(path, await blob.text());
+  async function handleSave(): Promise<SaveResult> {
+    try {
+      if (IS_TAURI) {
+        const { save } = await import('@tauri-apps/plugin-dialog');
+        const path = await save({
+          defaultPath: buildFilename(),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+        if (!path) return 'cancelled';
+        const { writeTextFile } = await import('@tauri-apps/plugin-fs');
+        const blob = buildBackupBlob();
+        await writeTextFile(path, await blob.text());
+        setIsDirty(false);
+        isDirtyRef.current = false;
+        notify('Сохранено', 'success');
+        return 'saved';
+      }
+      if (!isFileSystemAccessSupported) {
+        fallbackDownload();
+        notify('Скачивание файла начато в браузере', 'info');
+        return 'download-started';
+      }
+      if (folderHandle) {
+        const verified = await ensurePermission(folderHandle);
+        if (verified) {
+          await writeToFolder(verified);
+        } else {
+          // Permission denied, fall back to picker
+          const newHandle = await pickFolder();
+          if (newHandle) await writeToFolder(newHandle);
+          else return 'cancelled';
+        }
+      } else {
+        // No folder stored yet — pick one
+        const newHandle = await pickFolder();
+        if (newHandle) await writeToFolder(newHandle);
+        else return 'cancelled';
+      }
       setIsDirty(false);
       isDirtyRef.current = false;
       notify('Сохранено', 'success');
-      return;
+      return 'saved';
+    } catch {
+      notify('Не удалось сохранить файл', 'error');
+      return 'failed';
     }
-    if (!isFileSystemAccessSupported) {
-      fallbackDownload();
-    } else if (folderHandle) {
-      const verified = await ensurePermission(folderHandle);
-      if (verified) {
-        await writeToFolder(verified);
-      } else {
-        // Permission denied, fall back to picker
-        const newHandle = await pickFolder();
-        if (newHandle) await writeToFolder(newHandle);
-        else return; // cancelled
-      }
-    } else {
-      // No folder stored yet — pick one
-      const newHandle = await pickFolder();
-      if (newHandle) await writeToFolder(newHandle);
-      else return; // cancelled
-    }
-    setIsDirty(false);
-    isDirtyRef.current = false;
-    notify('Сохранено', 'success');
   }
 
   async function handleLoadFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -237,11 +247,14 @@ export function App() {
   }
 
   async function handleCloseSave() {
-    await handleSave();
-    // After saving, allow Tauri to exit
-    if (IS_TAURI) {
-      const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('confirm_and_exit');
+    if (!IS_TAURI) return;
+    try {
+      await exitAfterConfirmedSave(handleSave, async () => {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('confirm_and_exit');
+      });
+    } catch {
+      notify('Не удалось закрыть приложение', 'error');
     }
   }
 
