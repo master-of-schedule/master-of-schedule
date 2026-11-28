@@ -4,7 +4,7 @@
  */
 
 // ScheduledLesson factory
-export { createScheduledLesson } from './createScheduledLesson';
+export { createScheduledLesson, copyScheduledLesson } from './createScheduledLesson';
 export { findRequirementForScheduledLesson } from './lessonRequirementMatching';
 export {
   getRequirementIdentityKey,
@@ -17,6 +17,7 @@ export {
   reduceEditorDialog,
   getAssigningLesson,
   getAssigningRemovedLessonIds,
+  getAssigningSubstitution,
   getCopiedLesson,
   getMovingLesson,
   getInteractionRequirement,

@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { createScheduledLesson } from './createScheduledLesson';
+import { createScheduledLesson, copyScheduledLesson } from './createScheduledLesson';
 import type { LessonRequirement } from '@/types';
 
 const baseReq: LessonRequirement = {
@@ -30,6 +30,15 @@ const twoTeacherReq: LessonRequirement = {
 };
 
 describe('createScheduledLesson', () => {
+  it('copies an existing substitute with a new occurrence ID and all payment metadata', () => {
+    const original = createScheduledLesson(baseReq, '-114-', {
+      originalTeacher: 'Учитель А', isSubstitution: true, isUnionSubstitution: true,
+    });
+    const copy = copyScheduledLesson(original, '-115-');
+    expect(copy).toMatchObject({ requirementId: original.requirementId, room: '-115-',
+      originalTeacher: 'Учитель А', isSubstitution: true, isUnionSubstitution: true });
+    expect(copy.id).not.toBe(original.id);
+  });
   it('creates lesson with required fields', () => {
     const lesson = createScheduledLesson(baseReq, '-114-');
     expect(lesson.requirementId).toBe('req-1');

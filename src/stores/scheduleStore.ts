@@ -132,7 +132,16 @@ interface ScheduleState {
     lessonNum: LessonNumber;
     lessonIndex: number;
     newLesson: ScheduledLesson;
-  }) => void;
+    expectedLessonId: string;
+    removedLessonIds?: string[];
+  }) => boolean;
+
+  moveLesson: (params: {
+    source: { className: string; day: Day; lessonNum: LessonNumber; lessonIndex: number; expectedLessonId: string };
+    target: { className: string; day: Day; lessonNum: LessonNumber };
+    room: string;
+    forceOverride?: boolean;
+  }) => boolean;
 
   // Actions - Substitution
   addSubstitution: (substitution: Substitution) => void;
@@ -562,10 +571,15 @@ export const useScheduleStore = create<ScheduleState>()(
     },
 
     // Replace a lesson with another
-    replaceLesson: ({ className, day, lessonNum, lessonIndex, newLesson }) => {
-      if (useDataStore.getState().isReadOnlyYear) return;
+    replaceLesson: ({ className, day, lessonNum, lessonIndex, newLesson, expectedLessonId, removedLessonIds }) => {
+      if (useDataStore.getState().isReadOnlyYear) return false;
       const state = get();
       const oldLesson = state.schedule[className]?.[day]?.[lessonNum]?.lessons?.[lessonIndex];
+      if (!oldLesson || oldLesson.id !== expectedLessonId) return false;
+      const consumedRemovalId = removedLessonIds?.find(id =>
+        state.removedLessons.some(item => item.id === id && item.reason !== 'completed' && item.reason !== 'sick')
+      );
+      if (removedLessonIds?.length && !consumedRemovalId) return false;
 
       // Remove old and add new
       let newSchedule = removeLessonFromSlot(state.schedule, className, day, lessonNum, lessonIndex);
@@ -578,7 +592,10 @@ export const useScheduleStore = create<ScheduleState>()(
           getAutomaticRemovalReason(state, oldLesson, day),
         )
         : null;
-      const newRemovedLessons = removed ? [...state.removedLessons, removed] : state.removedLessons;
+      const newRemovedLessons = [
+        ...state.removedLessons.filter(item => item.id !== consumedRemovalId),
+        ...(removed ? [removed] : []),
+      ];
 
       const newHistory = truncateHistory(state.history, state.historyIndex);
 
@@ -602,6 +619,27 @@ export const useScheduleStore = create<ScheduleState>()(
         jsonIsDirty: true,
         revision: get().revision + 1,
       });
+      return true;
+    },
+
+    moveLesson: ({ source, target, room, forceOverride }) => {
+      if (useDataStore.getState().isReadOnlyYear) return false;
+      const state = get();
+      const oldLesson = state.schedule[source.className]?.[source.day]?.[source.lessonNum]?.lessons?.[source.lessonIndex];
+      if (!oldLesson || oldLesson.id !== source.expectedLessonId) return false;
+      let newSchedule = removeLessonFromSlot(state.schedule, source.className, source.day, source.lessonNum, source.lessonIndex);
+      newSchedule = addLessonToSlot(newSchedule, target.className, target.day, target.lessonNum, {
+        ...oldLesson,
+        room,
+        forceOverride: oldLesson.forceOverride || forceOverride ? true : undefined,
+      });
+      const history = truncateHistory(state.history, state.historyIndex);
+      history.push(createHistoryEntry('move', describeAction('move', {
+        subject: oldLesson.subject, className: target.className, day: target.day, lessonNum: target.lessonNum,
+      }), newSchedule, state.substitutions, state.removedLessons, state.sickLeaves, state.temporaryLessons));
+      set({ schedule: newSchedule, history, historyIndex: history.length - 1,
+        isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
+      return true;
     },
 
     // Add substitution record
@@ -611,6 +649,7 @@ export const useScheduleStore = create<ScheduleState>()(
         state.substitutions.push(substitution);
         state.isDirty = true;
         state.jsonIsDirty = true;
+        state.revision += 1;
       });
     },
 
@@ -623,6 +662,7 @@ export const useScheduleStore = create<ScheduleState>()(
           state.substitutions.splice(index, 1);
           state.isDirty = true;
           state.jsonIsDirty = true;
+          state.revision += 1;
         }
       });
     },
