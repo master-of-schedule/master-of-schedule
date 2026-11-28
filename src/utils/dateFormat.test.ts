@@ -9,7 +9,17 @@ import {
   getDayDate,
   formatDayWithDate,
   formatDayFullWithDate,
+  formatTimetableJsonFilename,
 } from './dateFormat';
+
+describe('formatTimetableJsonFilename', () => {
+  it('uses local date and time with zero-padded hours and minutes', () => {
+    expect(formatTimetableJsonFilename(new Date(2026, 10, 28, 15, 7)))
+      .toBe('timetable-2026-11-28_15-07.json');
+    expect(formatTimetableJsonFilename(new Date(2027, 0, 1, 0, 0)))
+      .toBe('timetable-2027-01-01_00-00.json');
+  });
+});
 
 describe('formatWeekShort', () => {
   it('formats same-month week', () => {

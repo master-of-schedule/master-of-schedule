@@ -37,9 +37,11 @@ export function AppHeader({ onCheckForUpdate }: AppHeaderProps) {
 
   const versionType = useScheduleStore((state) => state.versionType);
   const versionName = useScheduleStore((state) => state.versionName);
+  const lessonListId = useScheduleStore((state) => state.lessonListId);
+  const lessonListName = useDataStore(state => state.lessonLists.find(list => list.id === lessonListId)?.name ?? 'Осень');
   const mondayDate = useScheduleStore((state) => state.mondayDate);
   const updateVersionName = useScheduleStore((state) => state.updateVersionName);
-  const hasSchedule = useScheduleStore((state) => Object.keys(state.schedule).length > 0);
+  const hasSchedule = useScheduleStore((state) => state.versionId !== null || Object.keys(state.schedule).length > 0) || activeTab === 'editor';
 
   const isReadOnlyYear = useDataStore((state) => state.isReadOnlyYear);
   const readOnlyYearLabel = useDataStore((state) => state.readOnlyYearLabel);
@@ -116,6 +118,7 @@ export function AppHeader({ onCheckForUpdate }: AppHeaderProps) {
               {versionName || 'Без названия'}
             </button>
           )}
+          <span className={styles.lessonListName} title="Связанный список занятий">{lessonListName}</span>
         </div>
       )}
 

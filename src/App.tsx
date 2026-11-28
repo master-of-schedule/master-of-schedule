@@ -132,6 +132,7 @@ export function App() {
         const version = await createVersion({
           name,
           type: s.versionType,
+          lessonListId: s.lessonListId,
           schedule: s.schedule,
           temporaryLessons: s.temporaryLessons,
           lessonStatuses: s.lessonStatuses,

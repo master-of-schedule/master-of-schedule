@@ -72,6 +72,7 @@ describe('useCreateWeeklyModal', () => {
       undefined,
       6,
       '', // name (empty = will use default)
+      undefined, // no linked lesson list
     );
     expect(setCurrentClass).toHaveBeenCalledWith('5а');
     expect(setActiveTab).toHaveBeenCalledWith('editor');

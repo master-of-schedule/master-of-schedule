@@ -2,7 +2,7 @@
  * RequirementsTable - Display and edit lesson requirements
  */
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import type { LessonRequirement } from '@/types';
 import { useDataStore } from '@/stores';
 import { useDataTable } from '@/hooks/useDataTable';
@@ -10,15 +10,34 @@ import { Button } from '@/components/common/Button';
 import { TableActions } from '@/components/common/TableActions';
 import { useToast } from '@/components/common/toastContext';
 import { RequirementEditModal } from './RequirementEditModal';
+import { Modal } from '@/components/common/Modal';
+import { getAllVersions } from '@/db';
 import styles from './DataTable.module.css';
+import { requirementsForList } from '@/logic/lessonLists';
 
 export function RequirementsTable() {
-  const requirements = useDataStore((state) => state.lessonRequirements);
+  const allRequirements = useDataStore((state) => state.lessonRequirements);
+  const lessonLists = useDataStore((state) => state.lessonLists);
+  const selectedLessonListId = useDataStore((state) => state.selectedLessonListId);
+  const selectLessonList = useDataStore((state) => state.selectLessonList);
+  const renameLessonList = useDataStore((state) => state.renameLessonList);
+  const copyLessonList = useDataStore((state) => state.copyLessonList);
+  const requirements = useMemo(() => requirementsForList(allRequirements, selectedLessonListId), [allRequirements, selectedLessonListId]);
   const classes = useDataStore((state) => state.classes);
   const deleteRequirement = useDataStore((state) => state.deleteRequirement);
   const { showToast } = useToast();
 
   const [filterClass, setFilterClass] = useState<string>('');
+  const [listName, setListName] = useState('');
+  const [listAction, setListAction] = useState<'rename' | 'copy' | null>(null);
+  const [affectedVersions, setAffectedVersions] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    void getAllVersions().then(versions => {
+      if (active) setAffectedVersions(versions.filter(version => version.lessonListId === selectedLessonListId).map(version => version.name));
+    });
+    return () => { active = false; };
+  }, [selectedLessonListId]);
   const [filterType, setFilterType] = useState<'all' | 'class' | 'group'>('all');
   const { search, setSearch, editingItem: editingReq, isAddingNew, copyLabel,
           openEdit, openNew, closeModal, showCopied } = useDataTable<LessonRequirement>();
@@ -83,8 +102,36 @@ export function RequirementsTable() {
     return filteredRequirements.reduce((sum, r) => sum + r.countPerWeek, 0);
   }, [filteredRequirements]);
 
+  const saveListName = useCallback(async () => {
+    try {
+      if (listAction === 'rename') await renameLessonList(selectedLessonListId, listName);
+      if (listAction === 'copy') await copyLessonList(selectedLessonListId, listName);
+      setListAction(null);
+      showToast(listAction === 'copy' ? 'Копия списка создана' : 'Список переименован', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось сохранить список', 'error');
+    }
+  }, [listAction, renameLessonList, copyLessonList, selectedLessonListId, listName, showToast]);
+
   return (
     <div className={styles.container}>
+      <div className={styles.toolbar}>
+        <label htmlFor="lesson-list-select">Список занятий:</label>
+        <select id="lesson-list-select" value={selectedLessonListId} onChange={event => void selectLessonList(event.target.value)}>
+          {lessonLists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+        </select>
+        <Button variant="secondary" size="small" onClick={() => {
+          setListName(lessonLists.find(list => list.id === selectedLessonListId)?.name ?? '');
+          setListAction('rename');
+        }}>Переименовать</Button>
+        <Button variant="secondary" size="small" onClick={() => {
+          setListName('');
+          setListAction('copy');
+        }}>Сохранить как</Button>
+      </div>
+      {affectedVersions.length > 0 && <p role="note" style={{ margin: '0 0 var(--spacing-sm)' }}>
+        Изменения в этом списке затронут версии: {affectedVersions.join(', ')}.
+      </p>}
       <div className={styles.toolbar}>
         <input
           type="text"
@@ -184,9 +231,17 @@ export function RequirementsTable() {
       {(editingReq || isAddingNew) && (
         <RequirementEditModal
           requirement={editingReq}
+          lessonListId={selectedLessonListId}
           onClose={closeModal}
         />
       )}
+      <Modal isOpen={listAction !== null} onClose={() => setListAction(null)} title={listAction === 'copy' ? 'Сохранить список как' : 'Переименовать список'} size="small">
+        <div className={styles.toolbar}>
+          <input autoFocus value={listName} onChange={event => setListName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void saveListName(); if (event.key === 'Escape') setListAction(null); }} placeholder="Название списка" />
+          <Button variant="primary" size="small" disabled={!listName.trim()} onClick={() => void saveListName()}>Сохранить</Button>
+          <Button variant="secondary" size="small" onClick={() => setListAction(null)}>Отмена</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

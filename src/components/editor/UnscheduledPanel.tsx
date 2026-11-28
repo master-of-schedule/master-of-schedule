@@ -4,7 +4,8 @@
 
 import { useMemo, useCallback, useState } from 'react';
 import type { LessonRequirement, RestorableLessonReason, UnscheduledLesson } from '@/types';
-import { useScheduleStore, useUIStore, useDataStore } from '@/stores';
+import { useScheduleStore, useUIStore } from '@/stores';
+import { useActiveRequirements } from '@/hooks/useActiveRequirements';
 import {
   computeMergedTemps,
   buildWeeklyLessonGroups,
@@ -46,7 +47,7 @@ const CLOSED_CONTEXT_MENU: ContextMenuState = {
 
 export function UnscheduledPanel({ className }: UnscheduledPanelProps) {
   const schedule = useScheduleStore((state) => state.schedule);
-  const lessonRequirements = useDataStore((state) => state.lessonRequirements);
+  const lessonRequirements = useActiveRequirements();
   const temporaryLessons = useScheduleStore((state) => state.temporaryLessons);
   const removedLessons = useScheduleStore((state) => state.removedLessons);
   const removeTemporaryLesson = useScheduleStore((state) => state.removeTemporaryLesson);

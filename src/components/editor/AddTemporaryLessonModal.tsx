@@ -5,6 +5,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import type { LessonRequirement } from '@/types';
 import { useDataStore, useScheduleStore } from '@/stores';
+import { useActiveRequirements } from '@/hooks/useActiveRequirements';
 import { generateId } from '@/utils/generateId';
 
 type CompensationType = 'none' | 'budget' | 'union';
@@ -75,7 +76,7 @@ function AddTemporaryLessonModalContent({
 }: Omit<AddTemporaryLessonModalProps, 'isOpen'>) {
   const teachers = useDataStore((state) => state.teachers);
   const classes = useDataStore((state) => state.classes);
-  const lessonRequirements = useDataStore((state) => state.lessonRequirements);
+  const lessonRequirements = useActiveRequirements();
   const groups = useDataStore((state) => state.groups);
   const customSubjects = useDataStore((state) => state.customSubjects);
   const addCustomSubject = useDataStore((state) => state.addCustomSubject);

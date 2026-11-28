@@ -25,6 +25,9 @@ vi.mock('@/db', () => ({
   getAllClasses: vi.fn().mockResolvedValue([]),
   getAllGroups: vi.fn().mockResolvedValue([]),
   getAllLessonRequirements: vi.fn().mockResolvedValue([]),
+  getAllLessonLists: vi.fn().mockResolvedValue([{ id: 'lesson-list-autumn', name: 'Осень' }]),
+  renameLessonList: vi.fn().mockResolvedValue(undefined),
+  copyLessonList: vi.fn().mockResolvedValue({ id: 'lesson-list-spring', name: 'Весна' }),
   replaceAllData: vi.fn().mockResolvedValue(undefined),
   getSettings: vi.fn().mockResolvedValue({}),
   updateSettings: vi.fn().mockResolvedValue(undefined),
@@ -72,6 +75,29 @@ describe('dataStore mutations', () => {
     });
     vi.mocked(db.findVersionsUsingSubject).mockResolvedValue([]);
     vi.clearAllMocks();
+  });
+
+  describe('named lesson lists', () => {
+    it('selects a list without changing requirements owned by other lists', async () => {
+      const original = { id: 'r1', lessonListId: 'lesson-list-autumn', type: 'class' as const,
+        classOrGroup: '5а', subject: 'Математика', teacher: 'Учитель А', countPerWeek: 1 };
+      useDataStore.setState({
+        lessonLists: [{ id: 'lesson-list-autumn', name: 'Осень' }, { id: 'spring', name: 'Весна' }],
+        selectedLessonListId: 'lesson-list-autumn',
+        lessonRequirements: [original],
+      });
+      await useDataStore.getState().selectLessonList('spring');
+      expect(useDataStore.getState().selectedLessonListId).toBe('spring');
+      expect(useDataStore.getState().lessonRequirements).toEqual([original]);
+      expect(db.updateSettings).toHaveBeenCalledWith({ selectedLessonListId: 'spring' });
+    });
+
+    it('renames a list without changing its stable ID', async () => {
+      useDataStore.setState({ lessonLists: [{ id: 'spring', name: 'Весна' }] });
+      await useDataStore.getState().renameLessonList('spring', ' Новое полугодие ');
+      expect(useDataStore.getState().lessonLists).toEqual([{ id: 'spring', name: 'Новое полугодие' }]);
+      expect(db.renameLessonList).toHaveBeenCalledWith('spring', ' Новое полугодие ');
+    });
   });
 
   describe('Teacher mutations', () => {

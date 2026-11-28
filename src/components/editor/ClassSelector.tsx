@@ -4,6 +4,7 @@
 
 import { useMemo } from 'react';
 import { useUIStore, useDataStore, useScheduleStore } from '@/stores';
+import { useActiveRequirements } from '@/hooks/useActiveRequirements';
 import { getClassesWithRemaining, getClassesWithTemporaryRemovals, mergeWithTemporaryLessons } from '@/logic';
 import { groupClassesByGrade } from './classSelection';
 import styles from './ClassSelector.module.css';
@@ -11,7 +12,7 @@ import styles from './ClassSelector.module.css';
 export function ClassSelector() {
   const classes = useDataStore((state) => state.classes);
   const gapExcludedClasses = useDataStore((state) => state.gapExcludedClasses);
-  const requirements = useDataStore((state) => state.lessonRequirements);
+  const requirements = useActiveRequirements();
   const temporaryLessons = useScheduleStore((state) => state.temporaryLessons);
   const currentClass = useUIStore((state) => state.currentClass);
   const setCurrentClass = useUIStore((state) => state.setCurrentClass);

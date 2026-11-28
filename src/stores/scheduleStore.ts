@@ -23,6 +23,7 @@ import type {
 } from '@/types';
 import { describeAction } from '@/types';
 import { generateId } from '@/utils/generateId';
+import { AUTUMN_LESSON_LIST_ID, requirementsForList } from '@/logic/lessonLists';
 import {
   addLessonToSlot,
   removeLessonFromSlot,
@@ -46,6 +47,7 @@ interface ScheduleState {
   versionId: string | null;
   versionType: VersionType;
   versionName: string;
+  lessonListId: string;
   mondayDate: Date | null; // For weekly schedules
   versionDaysPerWeek: number | null; // Per-version day count override (weekly schedules)
   isDirty: boolean;
@@ -182,12 +184,13 @@ interface ScheduleState {
   clearConflictAcks: (day: Day, lessonNum: LessonNumber) => void;
 
   // Actions - Version management
-  newSchedule: (type: VersionType, mondayDate?: Date, baseTemplateId?: string, baseTemplateSchedule?: Schedule, daysPerWeek?: number, name?: string) => void;
+  newSchedule: (type: VersionType, mondayDate?: Date, baseTemplateId?: string, baseTemplateSchedule?: Schedule, daysPerWeek?: number, name?: string, lessonListId?: string) => void;
   loadSchedule: (params: {
     schedule: Schedule;
     versionId: string;
     versionType: VersionType;
     versionName: string;
+    lessonListId?: string;
     mondayDate?: Date;
     versionDaysPerWeek?: number;
     substitutions?: Substitution[];
@@ -256,7 +259,7 @@ function getRequirementSnapshot(
   className: string,
   lesson: ScheduledLesson,
 ): LessonRequirement {
-  const dataRequirements = useDataStore.getState().lessonRequirements ?? [];
+  const dataRequirements = requirementsForList(useDataStore.getState().lessonRequirements ?? [], useScheduleStore.getState().lessonListId);
   const requirement = [...dataRequirements, ...temporaryLessons].find(item => item.id === lesson.requirementId);
   if (requirement) return { ...requirement };
 
@@ -317,6 +320,7 @@ export const useScheduleStore = create<ScheduleState>()(
     versionId: null,
     versionType: 'technical',
     versionName: 'Новое расписание',
+    lessonListId: AUTUMN_LESSON_LIST_ID,
     mondayDate: null,
     versionDaysPerWeek: null,
     isDirty: false,
@@ -891,7 +895,7 @@ export const useScheduleStore = create<ScheduleState>()(
     })),
 
     // Create new empty schedule
-    newSchedule: (type, mondayDate, baseTemplateId, baseTemplateSchedule, daysPerWeek, name) => {
+    newSchedule: (type, mondayDate, baseTemplateId, baseTemplateSchedule, daysPerWeek, name, lessonListId) => {
       if (useDataStore.getState().isReadOnlyYear) return;
       const initialEntry = createHistoryEntry('import', 'Начало', {}, [], [], [], []);
       set({
@@ -899,6 +903,7 @@ export const useScheduleStore = create<ScheduleState>()(
         versionId: null,
         versionType: type,
         versionName: name?.trim() || 'Новое расписание',
+        lessonListId: lessonListId ?? useDataStore.getState().selectedLessonListId,
         mondayDate: mondayDate ?? null,
         versionDaysPerWeek: daysPerWeek ?? null,
         isDirty: false,
@@ -917,9 +922,9 @@ export const useScheduleStore = create<ScheduleState>()(
     },
 
     // Load existing schedule
-    loadSchedule: ({ schedule, versionId, versionType, versionName, mondayDate, versionDaysPerWeek, substitutions, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, baseTemplateId, baseTemplateSchedule }) => {
+    loadSchedule: ({ schedule, versionId, versionType, versionName, lessonListId, mondayDate, versionDaysPerWeek, substitutions, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, baseTemplateId, baseTemplateSchedule }) => {
       const migratedRemovedLessons = migrateLegacyLessonStatuses(
-        useDataStore.getState().lessonRequirements,
+        requirementsForList(useDataStore.getState().lessonRequirements, lessonListId),
         temporaryLessons ?? [],
         removedLessons ?? [],
         lessonStatuses,
@@ -940,6 +945,7 @@ export const useScheduleStore = create<ScheduleState>()(
         versionId,
         versionType,
         versionName,
+        lessonListId: lessonListId ?? AUTUMN_LESSON_LIST_ID,
         mondayDate: mondayDate ?? null,
         versionDaysPerWeek: versionDaysPerWeek ?? null,
         isDirty: false,

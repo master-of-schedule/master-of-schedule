@@ -15,6 +15,8 @@ export type LessonStatus = 'completed' | 'completed2';
  */
 export interface Version {
   id: string;
+  /** The named lesson list used for this schedule. */
+  lessonListId?: string;
   /** User-provided name/comment */
   name: string;
   /** Schedule type: technical, template, or weekly */
@@ -57,6 +59,7 @@ export interface Version {
  */
 export interface VersionListItem {
   id: string;
+  lessonListId?: string;
   name: string;
   type: VersionType;
   createdAt: Date;
