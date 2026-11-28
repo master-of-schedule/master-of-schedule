@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUIStore, useDataStore, useScheduleStore } from '@/stores';
-import { createVersion, updateVersionSchedule, updateVersionMetadata } from '@/db';
+import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
 import { AppHeader } from '@/components/common/AppHeader';
 import { StartPage } from '@/components/start/StartPage';
 import { EditorPage } from '@/components/editor/EditorPage';
@@ -124,31 +124,10 @@ export function App() {
   const handleSaveAndClose = async () => {
     setIsSavingClose(true);
     try {
-      const s = useScheduleStore.getState();
-      const revision = s.revision;
-      const name = s.versionName || `Расписание ${new Date().toLocaleDateString('ru-RU')}`;
-      if (s.versionId) {
-        await updateVersionSchedule(
-          s.versionId, s.schedule, undefined, s.temporaryLessons, s.lessonStatuses,
-          s.acknowledgedConflictKeys, s.removedLessons, s.sickLeaves
-        );
-        await updateVersionMetadata(s.versionId, { name });
-        s.markSaved(s.versionId, name, revision);
-      } else {
-        const version = await createVersion({
-          name,
-          type: s.versionType,
-          lessonListId: s.lessonListId,
-          schedule: s.schedule,
-          temporaryLessons: s.temporaryLessons,
-          lessonStatuses: s.lessonStatuses,
-          removedLessons: s.removedLessons,
-          sickLeaves: s.sickLeaves,
-          acknowledgedConflictKeys: s.acknowledgedConflictKeys,
-          mondayDate: s.mondayDate ?? undefined,
-          daysPerWeek: s.versionDaysPerWeek ?? undefined,
-        });
-        s.markSaved(version.id, name, revision);
+      const result = await saveCurrentVersion();
+      if (!result.savedCurrentRevision) {
+        setIsSavingClose(false);
+        return;
       }
     } catch (err) {
       console.error('Save error on close:', err);

@@ -5,6 +5,7 @@ const mockDb = vi.hoisted(() => ({
     toArray: vi.fn(),
     get: vi.fn(),
     add: vi.fn(),
+    update: vi.fn(),
   },
   lessonRequirements: { toArray: vi.fn() },
   settings: {},
@@ -15,11 +16,23 @@ vi.mock('@/db/database', () => ({
   updateSettings: vi.fn(),
 }));
 
-import { duplicateVersion, findVersionsUsingSubject } from './versions';
+import { duplicateVersion, findVersionsUsingSubject, saveVersionSnapshot } from './versions';
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockDb.lessonRequirements.toArray.mockResolvedValue([]);
+});
+
+describe('saveVersionSnapshot', () => {
+  it('writes name and schedule in one record update and rejects a missing version', async () => {
+    const snapshot = { name: 'Шаблон', schedule: {}, substitutions: [], temporaryLessons: [],
+      lessonStatuses: {}, acknowledgedConflictKeys: [], removedLessons: [], sickLeaves: [] };
+    mockDb.versions.update.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    await saveVersionSnapshot('v1', snapshot);
+    expect(mockDb.versions.update).toHaveBeenCalledWith('v1', snapshot);
+    expect(mockDb.versions.update).toHaveBeenCalledTimes(1);
+    await expect(saveVersionSnapshot('missing', snapshot)).rejects.toThrow('Version not found');
+  });
 });
 
 describe('duplicateVersion', () => {

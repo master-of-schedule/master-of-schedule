@@ -20,7 +20,8 @@ import {
 } from '@/db/import-export';
 import { previewSelectiveTransfer, applySelectiveTransfer, type SelectiveTransferPlan } from '@/db/selectiveImport';
 import { createBackup } from '@/db/backup';
-import { getVersionsByType, getVersion, deleteVersion, setActiveTemplate, getActiveTemplate, updateVersionSchedule, updateVersionMetadata } from '@/db';
+import { getVersionsByType, getVersion, deleteVersion, setActiveTemplate, getActiveTemplate } from '@/db';
+import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { ImportConfirmModal } from '@/components/common/ImportConfirmModal';
@@ -157,13 +158,6 @@ export function StartPage() {
     jsonIsDirty,
     versionId,
     versionName,
-    schedule,
-    temporaryLessons,
-    lessonStatuses,
-    removedLessons,
-    sickLeaves,
-    acknowledgedConflictKeys,
-    markSaved,
     markJsonSaved,
   } = useScheduleStore(useShallow((s) => ({
     newSchedule: s.newSchedule,
@@ -172,13 +166,6 @@ export function StartPage() {
     jsonIsDirty: s.jsonIsDirty,
     versionId: s.versionId,
     versionName: s.versionName,
-    schedule: s.schedule,
-    temporaryLessons: s.temporaryLessons,
-    lessonStatuses: s.lessonStatuses,
-    removedLessons: s.removedLessons,
-    sickLeaves: s.sickLeaves,
-    acknowledgedConflictKeys: s.acknowledgedConflictKeys,
-    markSaved: s.markSaved,
     markJsonSaved: s.markJsonSaved,
   })));
 
@@ -345,16 +332,9 @@ export function StartPage() {
     }
 
     setIsSavingBeforeLoad(true);
-    const revision = useScheduleStore.getState().revision;
     try {
-      await updateVersionSchedule(
-        versionId, schedule, undefined, temporaryLessons, lessonStatuses,
-        acknowledgedConflictKeys, removedLessons, sickLeaves
-      );
-      await updateVersionMetadata(versionId, { name: versionName });
-      markSaved(versionId, versionName, revision);
-
-      await handleProceedWithoutSaving();
+      const result = await saveCurrentVersion();
+      if (result.savedCurrentRevision) await handleProceedWithoutSaving();
     } catch (err) {
       console.error('Failed to save before loading:', err);
       alert('Ошибка сохранения');
@@ -363,14 +343,6 @@ export function StartPage() {
     }
   }, [
     versionId,
-    schedule,
-    temporaryLessons,
-    lessonStatuses,
-    removedLessons,
-    sickLeaves,
-    acknowledgedConflictKeys,
-    versionName,
-    markSaved,
     handleProceedWithoutSaving,
   ]);
 

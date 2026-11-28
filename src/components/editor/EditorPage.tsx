@@ -6,7 +6,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import type { Day, LessonNumber, Room, ScheduledLesson, LessonRequirement, Teacher } from '@/types';
 import { useUIStore, useDataStore, useScheduleStore, usePartnerStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
-import { createVersion, updateVersionSchedule, updateVersionMetadata } from '@/db';
+import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
 import { exportToJson, saveJsonFile } from '@/db/import-export';
 import { captureEditorBackup } from '@/logic/editorBackup';
 import {
@@ -87,10 +87,8 @@ export function EditorPage() {
 
   const {
     assignLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
-    historyIndex, historyLength, schedule, versionId, versionType, versionName, lessonListId,
-    isDirty, jsonIsDirty, markSaved, markJsonSaved, temporaryLessons,
-    lessonStatuses, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek,
-    removedLessons, sickLeaves, mergePartnerLesson,
+    historyIndex, historyLength, schedule, versionType,
+    isDirty, jsonIsDirty, markJsonSaved, temporaryLessons, mergePartnerLesson,
   } = useScheduleStore(useShallow((s) => ({
     assignLesson: s.assignLesson,
     removeLesson: s.removeLesson,
@@ -102,22 +100,12 @@ export function EditorPage() {
     historyIndex: s.historyIndex,
     historyLength: s.history.length,
     schedule: s.schedule,
-    versionId: s.versionId,
     versionType: s.versionType,
-    versionName: s.versionName,
-    lessonListId: s.lessonListId,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
-    markSaved: s.markSaved,
     markJsonSaved: s.markJsonSaved,
     temporaryLessons: s.temporaryLessons,
-    lessonStatuses: s.lessonStatuses,
-    removedLessons: s.removedLessons,
-    sickLeaves: s.sickLeaves,
     mergePartnerLesson: s.mergePartnerLesson,
-    acknowledgedConflictKeys: s.acknowledgedConflictKeys,
-    mondayDate: s.mondayDate,
-    versionDaysPerWeek: s.versionDaysPerWeek,
   })));
 
   const { partnerData, clearPartnerFile } = usePartnerStore(useShallow((s) => ({
@@ -336,44 +324,17 @@ export function EditorPage() {
   // Handle save
   const handleSave = useCallback(async () => {
     if (isSaving) return;
-    const revision = useScheduleStore.getState().revision;
     setIsSaving(true);
     try {
-      const name = versionName || `Расписание ${new Date().toLocaleDateString('ru-RU')}`;
-
-      if (versionId) {
-        // Update existing version
-        await updateVersionSchedule(
-          versionId, schedule, undefined, temporaryLessons, lessonStatuses,
-          acknowledgedConflictKeys, removedLessons, sickLeaves
-        );
-        await updateVersionMetadata(versionId, { name });
-        markSaved(versionId, name, revision);
-      } else {
-        // Create new version
-        const version = await createVersion({
-          name,
-          type: versionType,
-          lessonListId,
-          schedule,
-          temporaryLessons,
-          lessonStatuses,
-          removedLessons,
-          sickLeaves,
-          acknowledgedConflictKeys,
-          mondayDate: mondayDate ?? undefined,
-          daysPerWeek: versionDaysPerWeek ?? undefined,
-        });
-        markSaved(version.id, name, revision);
-      }
-      showToast('Расписание сохранено', 'success');
+      const result = await saveCurrentVersion();
+      showToast(result.savedCurrentRevision ? 'Расписание сохранено' : 'Предыдущие изменения сохранены; есть новые правки', result.savedCurrentRevision ? 'success' : 'info');
     } catch (err) {
       console.error('Save error:', err);
       showToast('Ошибка сохранения', 'error');
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, versionId, versionName, versionType, lessonListId, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
+  }, [isSaving, showToast]);
 
   const handleSaveJson = useCallback(async () => {
     try {

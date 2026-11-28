@@ -177,6 +177,15 @@ export async function updateVersionMetadata(
   await db.versions.update(id, updates);
 }
 
+/** Persist the editor snapshot and its name as one IndexedDB record update. */
+export async function saveVersionSnapshot(id: string, snapshot: Pick<Version,
+  'name' | 'schedule' | 'substitutions' | 'temporaryLessons' | 'lessonStatuses' |
+  'acknowledgedConflictKeys' | 'removedLessons' | 'sickLeaves'
+>): Promise<void> {
+  const updated = await db.versions.update(id, snapshot);
+  if (!updated) throw new Error(`Version not found: ${id}`);
+}
+
 /**
  * Delete a version
  */

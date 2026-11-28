@@ -55,6 +55,8 @@ interface ScheduleState {
   jsonIsDirty: boolean;
   /** Monotonic editor revision; async saves may only acknowledge the revision they captured. */
   revision: number;
+  /** Changes only when the editor opens or creates another version. */
+  sessionId: number;
 
   // Base template for diff highlighting (weekly schedules only)
   baseTemplateId: string | null;
@@ -204,7 +206,7 @@ interface ScheduleState {
     baseTemplateId?: string;
     baseTemplateSchedule?: Schedule;
   }) => void;
-  markSaved: (versionId: string, versionName: string, revision?: number) => void;
+  markSaved: (versionId: string, versionName: string, revision?: number, sessionId?: number) => void;
   markJsonSaved: (revision?: number) => void;
   markBackupDirty: () => void;
   updateVersionName: (name: string) => void;
@@ -329,6 +331,7 @@ export const useScheduleStore = create<ScheduleState>()(
     isDirty: false,
     jsonIsDirty: false,
     revision: 0,
+    sessionId: 0,
     history: [],
     historyIndex: -1,
     substitutions: [],
@@ -927,6 +930,7 @@ export const useScheduleStore = create<ScheduleState>()(
         isDirty: false,
         jsonIsDirty: get().jsonIsDirty,
         revision: get().revision + 1,
+        sessionId: get().sessionId + 1,
         history: [initialEntry],
         historyIndex: 0,
         substitutions: [],
@@ -970,6 +974,7 @@ export const useScheduleStore = create<ScheduleState>()(
         isDirty: false,
         jsonIsDirty: get().jsonIsDirty,
         revision: get().revision + 1,
+        sessionId: get().sessionId + 1,
         history: [initialEntry],
         historyIndex: 0,
         substitutions: substitutions ?? [],
@@ -984,11 +989,11 @@ export const useScheduleStore = create<ScheduleState>()(
     },
 
     // Mark as saved
-    markSaved: (versionId, versionName, revision = get().revision) => {
+    markSaved: (versionId, versionName, revision = get().revision, sessionId = get().sessionId) => {
       set((state) => ({
-        versionId: state.versionId ?? versionId,
-        versionName: state.revision === revision ? versionName : state.versionName,
-        isDirty: state.revision === revision ? false : state.isDirty,
+        versionId: state.sessionId === sessionId ? state.versionId ?? versionId : state.versionId,
+        versionName: state.sessionId === sessionId && state.revision === revision ? versionName : state.versionName,
+        isDirty: state.sessionId === sessionId && state.revision === revision ? false : state.isDirty,
       }));
     },
 
