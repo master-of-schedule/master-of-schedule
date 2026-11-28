@@ -1,5 +1,6 @@
 import type { Day, LessonNumber, LessonRef, LessonRequirement, Schedule, ScheduledLesson } from '@/types';
 import { forEachSlot } from './traversal';
+import { getRequirementIdentityKey, getScheduledLessonIdentityKey } from './lessonIdentity';
 
 export interface LessonListCleanupRemoval extends LessonRef {
   lesson: ScheduledLesson;
@@ -12,11 +13,8 @@ export interface LessonListCleanupPlan {
   excessCount: number;
 }
 
-/**
- * Temporarily disabled for the comfort-version cycle (Z49-9).
- * Keep the comparison logic and tests intact for a later, less intrusive return.
- */
-export const LESSON_LIST_RECONCILIATION_ENABLED = false;
+/** Reconcile placed lessons against the linked list in template and technical versions. */
+export const LESSON_LIST_RECONCILIATION_ENABLED = true;
 
 export function shouldShowLessonListCleanupPrompt(
   plan: LessonListCleanupPlan,
@@ -31,30 +29,6 @@ export function shouldShowLessonListCleanupPrompt(
     && signature !== dismissedSignature;
 }
 
-function normalizeKeyPart(value: string | undefined): string {
-  return (value ?? '').trim();
-}
-
-function requirementCleanupKey(requirement: LessonRequirement): string {
-  return [
-    requirement.type,
-    requirement.classOrGroup,
-    requirement.subject,
-    requirement.teacher,
-    requirement.teacher2 ?? '',
-  ].map(normalizeKeyPart).join('|');
-}
-
-function scheduledLessonCleanupKey(className: string, lesson: ScheduledLesson): string {
-  return [
-    lesson.group ? 'group' : 'class',
-    lesson.group ?? className,
-    lesson.subject,
-    lesson.teacher,
-    lesson.teacher2 ?? '',
-  ].map(normalizeKeyPart).join('|');
-}
-
 function allowedLessonCount(countPerWeek: number): number {
   return Math.max(0, Math.ceil(countPerWeek));
 }
@@ -67,7 +41,7 @@ export function findLessonListCleanupPlan(
   const allowedCounts = new Map<string, number>();
 
   for (const requirement of [...requirements, ...temporaryLessons]) {
-    const key = requirementCleanupKey(requirement);
+    const key = getRequirementIdentityKey(requirement);
     allowedCounts.set(key, (allowedCounts.get(key) ?? 0) + allowedLessonCount(requirement.countPerWeek));
   }
 
@@ -76,7 +50,15 @@ export function findLessonListCleanupPlan(
 
   forEachSlot(schedule, (className, day, lessonNum, lessons) => {
     lessons.forEach((lesson, lessonIndex) => {
-      const key = scheduledLessonCleanupKey(className, lesson);
+      const originalKey = lesson.isSubstitution && lesson.originalTeacher?.trim()
+        ? getScheduledLessonIdentityKey(className, { ...lesson, teacher: lesson.originalTeacher })
+        : null;
+      // A substitute fills the original teacher's planned lesson. If that
+      // requirement was removed, a separate temporary requirement may still
+      // legitimately account for the substitute's own lesson.
+      const key = originalKey && allowedCounts.has(originalKey)
+        ? originalKey
+        : getScheduledLessonIdentityKey(className, lesson);
       const allowed = allowedCounts.get(key) ?? 0;
 
       if (allowed === 0) {

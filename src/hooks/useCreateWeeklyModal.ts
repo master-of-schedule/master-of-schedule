@@ -16,6 +16,7 @@ export interface UseCreateWeeklyModalParams {
     baseTemplateSchedule?: Schedule,
     daysPerWeek?: number,
     name?: string,
+    lessonListId?: string,
   ) => void;
   setCurrentClass: (className: string) => void;
   setActiveTab: (tab: AppTab) => void;
@@ -61,6 +62,7 @@ export function useCreateWeeklyModal(params: UseCreateWeeklyModalParams): UseCre
       activeTemplate?.schedule,
       createWeeklyDays,
       createWeeklyName,
+      activeTemplate?.lessonListId,
     );
     setCreateWeeklyModalOpen(false);
     setCreateWeeklyName('');

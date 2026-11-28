@@ -10,9 +10,11 @@ import type {
   SchoolClass,
   Group,
   LessonRequirement,
+  LessonList,
   Version,
   Substitution,
 } from '@/types';
+import { AUTUMN_LESSON_LIST, AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 
 /**
  * Application settings stored in database
@@ -22,6 +24,7 @@ export interface AppSettings {
   daysPerWeek: number;
   lessonsPerDay: number;
   activeTemplateId: string | null;
+  selectedLessonListId?: string;
   customSubjects?: string[];
   gapExcludedClasses?: string[];
 }
@@ -81,6 +84,7 @@ export class TimetableDatabase extends Dexie {
   classes!: EntityTable<SchoolClass, 'id'>;
   groups!: EntityTable<Group, 'id'>;
   lessonRequirements!: EntityTable<LessonRequirement, 'id'>;
+  lessonLists!: EntityTable<LessonList, 'id'>;
   versions!: EntityTable<Version, 'id'>;
   substitutions!: EntityTable<Substitution, 'id'>;
   settings!: EntityTable<AppSettings, 'id'>;
@@ -119,6 +123,27 @@ export class TimetableDatabase extends Dexie {
     this.version(5).stores({
       downloadFolders: 'id',
     });
+
+    this.version(6).stores({
+      lessonLists: 'id, &name',
+      lessonRequirements: 'id, lessonListId, classOrGroup, teacher, subject, type',
+      versions: 'id, type, createdAt, isActiveTemplate, lessonListId',
+    }).upgrade(async tx => {
+      await tx.table('lessonLists').put({ ...AUTUMN_LESSON_LIST });
+      await tx.table('lessonRequirements').toCollection().modify({ lessonListId: AUTUMN_LESSON_LIST_ID });
+      await tx.table('versions').toCollection().modify((version: Version) => {
+        version.lessonListId = AUTUMN_LESSON_LIST_ID;
+      });
+      await tx.table('settings').toCollection().modify({ selectedLessonListId: AUTUMN_LESSON_LIST_ID });
+    });
+
+    // The first preview stored a full requirement snapshot in every version.
+    // Remove it for existing preview users without touching schedule/list links.
+    this.version(7).stores({}).upgrade(async tx => {
+      await tx.table('versions').toCollection().modify((version: { lessonListSnapshot?: unknown }) => {
+        delete version.lessonListSnapshot;
+      });
+    });
   }
 }
 
@@ -139,8 +164,10 @@ export async function initializeDatabase(): Promise<void> {
       daysPerWeek: 5,
       lessonsPerDay: 8,
       activeTemplateId: null,
+      selectedLessonListId: AUTUMN_LESSON_LIST_ID,
     });
   }
+  if (!(await db.lessonLists.count())) await db.lessonLists.put({ ...AUTUMN_LESSON_LIST });
 }
 
 /**
@@ -149,13 +176,14 @@ export async function initializeDatabase(): Promise<void> {
 export async function clearDatabase(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.teachers, db.rooms, db.classes, db.groups, db.lessonRequirements, db.versions, db.substitutions],
+    [db.teachers, db.rooms, db.classes, db.groups, db.lessonRequirements, db.lessonLists, db.versions, db.substitutions],
     async () => {
       await db.teachers.clear();
       await db.rooms.clear();
       await db.classes.clear();
       await db.groups.clear();
       await db.lessonRequirements.clear();
+      await db.lessonLists.clear();
       await db.versions.clear();
       await db.substitutions.clear();
     }
@@ -170,6 +198,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   daysPerWeek: 5,
   lessonsPerDay: 8,
   activeTemplateId: null,
+  selectedLessonListId: AUTUMN_LESSON_LIST_ID,
 };
 
 /**

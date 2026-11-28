@@ -404,6 +404,13 @@ describe('newSchedule', () => {
     expect(mondayDate).toEqual(monday);
     expect(versionDaysPerWeek).toBe(6);
   });
+
+  it('links a new technical schedule to the explicitly chosen list', () => {
+    useScheduleStore.getState().newSchedule('technical', undefined, undefined, undefined, undefined, 'Проверка', 'spring-list');
+
+    expect(useScheduleStore.getState().lessonListId).toBe('spring-list');
+    expect(useScheduleStore.getState().versionType).toBe('technical');
+  });
 });
 
 // ── loadSchedule ──────────────────────────────────────────────────────────────

@@ -16,7 +16,7 @@ import { getChangedClassCellKeys, computeTeacherChangedCells, getChangedClassesD
 import { buildTeacherScheduleMap, buildRoomScheduleMap } from '@/logic/exportMaps';
 import type { ScheduleEntry } from '@/logic/exportMaps';
 import { downloadJson, exportToJson, saveJsonStringToFolder } from '@/db';
-import { formatDayFullWithDate } from '@/utils/dateFormat';
+import { formatDayFullWithDate, formatTimetableJsonFilename } from '@/utils/dateFormat';
 import { Button } from '@/components/common/Button';
 import { HintBar } from '@/components/common/HintBar';
 import { useToast } from '@/components/common/toastContext';
@@ -535,8 +535,7 @@ export function ExportPage() {
         const rshpDirVerified = await ensurePermission(rshpDir);
         if (!rshpDirVerified) throw new Error('Нет доступа к папке JSON');
         const json = await exportToJson();
-        const date = new Date().toISOString().slice(0, 10);
-        await saveJsonStringToFolder(json, `timetable-${date}.json`, rshpDirVerified);
+        await saveJsonStringToFolder(json, formatTimetableJsonFilename(new Date()), rshpDirVerified);
       }});
     }
 
@@ -564,7 +563,7 @@ export function ExportPage() {
   }, [
     selectedDay, baseTemplateSchedule, fsFolderSupported, folderHandle, folderHandles,
     pickFolder, ensurePermission, saveCanvases, versionType, mondayDate, versionName,
-    budgetReplacementEntries, unionReplacementEntries, schedule, partnerClassNames,
+    budgetReplacementEntries, unionReplacementEntries, schedule, partnerClassNames, showToast,
   ]);
 
   // Download замены image (budget or union)

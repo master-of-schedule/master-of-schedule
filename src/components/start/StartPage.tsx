@@ -4,7 +4,7 @@
  */
 
 import { useState, useCallback, useEffect } from 'react';
-import type { VersionListItem, VersionType, LessonStatus, RemovedLesson, SickLeave } from '@/types';
+import type { Version, VersionListItem, VersionType, LessonStatus, RemovedLesson, SickLeave } from '@/types';
 import { useDataStore, useUIStore, useScheduleStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -14,7 +14,11 @@ import {
   exportToJson,
   saveJsonFile,
   downloadExcelTemplate,
+  pickJsonFile,
+  parseExportData,
+  type ExportData,
 } from '@/db/import-export';
+import { previewSelectiveTransfer, applySelectiveTransfer, type SelectiveTransferPlan } from '@/db/selectiveImport';
 import { createBackup } from '@/db/backup';
 import { getVersionsByType, getVersion, deleteVersion, setActiveTemplate, getActiveTemplate, updateVersionSchedule, updateVersionMetadata } from '@/db';
 import { Button } from '@/components/common/Button';
@@ -29,9 +33,17 @@ import { useBackupList } from '@/hooks/useBackupList';
 import { useSaveAsModal } from '@/hooks/useSaveAsModal';
 import { useCreateWeeklyModal } from '@/hooks/useCreateWeeklyModal';
 import { useJsonImportModal } from '@/hooks/useJsonImportModal';
-import { formatWeekShort } from '@/utils/dateFormat';
+import { formatTimetableJsonFilename, formatWeekShort } from '@/utils/dateFormat';
+import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
+import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
 import styles from './StartPage.module.css';
 import type { Schedule } from '@/types';
+
+const VERSION_TYPE_LABELS: Record<VersionType, string> = {
+  technical: 'Техническое',
+  template: 'Шаблон',
+  weekly: 'На неделю',
+};
 
 /**
  * Helper to load version with its base template (for weekly schedules)
@@ -41,6 +53,7 @@ async function loadVersionWithTemplate(versionId: string): Promise<{
   versionId: string;
   versionType: import('@/types').VersionType;
   versionName: string;
+  lessonListId?: string;
   mondayDate?: Date;
   versionDaysPerWeek?: number;
   substitutions: import('@/types').Substitution[];
@@ -61,13 +74,10 @@ async function loadVersionWithTemplate(versionId: string): Promise<{
   // Active template is primary (user's current intent), baseTemplateId is fallback
   if (version.type === 'weekly') {
     const activeTemplate = await getActiveTemplate();
-    const templateId = activeTemplate?.id ?? version.baseTemplateId;
-    if (templateId) {
-      const baseTemplate = await getVersion(templateId);
-      if (baseTemplate) {
-        baseTemplateSchedule = baseTemplate.schedule;
-      }
-    }
+    const savedTemplate = version.baseTemplateId ? await getVersion(version.baseTemplateId) : undefined;
+    baseTemplateSchedule = selectWeeklyBaseTemplate(
+      version, [activeTemplate, savedTemplate].filter((candidate): candidate is Version => !!candidate)
+    )?.schedule;
   }
 
   return {
@@ -75,6 +85,7 @@ async function loadVersionWithTemplate(versionId: string): Promise<{
     versionId: version.id,
     versionType: version.type,
     versionName: version.name,
+    lessonListId: version.lessonListId,
     mondayDate: version.mondayDate,
     versionDaysPerWeek: version.daysPerWeek,
     substitutions: version.substitutions,
@@ -115,11 +126,13 @@ export function StartPage() {
 
   const [wizardOpen, setWizardOpen] = useState(false);
 
-  const { teachers, rooms, classes, requirements, reloadData, settingsDaysPerWeek, gapExcludedClasses, isReadOnlyYear, readOnlyVersions } = useDataStore(useShallow((s) => ({
+  const { teachers, rooms, classes, requirements, lessonLists, selectedLessonListId, reloadData, settingsDaysPerWeek, gapExcludedClasses, isReadOnlyYear, readOnlyVersions } = useDataStore(useShallow((s) => ({
     teachers: s.teachers,
     rooms: s.rooms,
     classes: s.classes,
     requirements: s.lessonRequirements,
+    lessonLists: s.lessonLists,
+    selectedLessonListId: s.selectedLessonListId,
     reloadData: s.reloadData,
     settingsDaysPerWeek: s.daysPerWeek,
     gapExcludedClasses: s.gapExcludedClasses,
@@ -216,6 +229,7 @@ export function StartPage() {
     saveAsModalOpen,
     saveAsName, setSaveAsName,
     saveAsType, setSaveAsType,
+    saveAsLessonListId, setSaveAsLessonListId,
     saveAsMondayDate, setSaveAsMondayDate,
     saveAsDays, setSaveAsDays,
     isSavingAs,
@@ -239,6 +253,53 @@ export function StartPage() {
   const [createNameModalOpen, setCreateNameModalOpen] = useState(false);
   const [createNameModalType, setCreateNameModalType] = useState<'template' | 'technical'>('template');
   const [createNameValue, setCreateNameValue] = useState('');
+  const [createLessonListId, setCreateLessonListId] = useState(AUTUMN_LESSON_LIST_ID);
+  const [transferSource, setTransferSource] = useState<ExportData | null>(null);
+  const [transferListIds, setTransferListIds] = useState<string[]>([]);
+  const [transferVersionIds, setTransferVersionIds] = useState<string[]>([]);
+  const [transferPlan, setTransferPlan] = useState<SelectiveTransferPlan | null>(null);
+
+  const handleOpenTransfer = useCallback(async () => {
+    try {
+      const file = await pickJsonFile();
+      if (!file) return;
+      const parsed = parseExportData(await file.text());
+      setTransferSource(parsed);
+      setTransferListIds(parsed.lessonLists.map(list => list.id));
+      setTransferVersionIds(parsed.scheduleVersions.map(version => version.id));
+      setTransferPlan(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось открыть файл', 'error');
+    }
+  }, [showToast]);
+
+  const handlePreviewTransfer = useCallback(async () => {
+    if (!transferSource || transferListIds.length === 0) return;
+    try {
+      setTransferPlan(await previewSelectiveTransfer(transferSource, transferListIds, transferVersionIds));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось проверить перенос', 'error');
+    }
+  }, [transferSource, transferListIds, transferVersionIds, showToast]);
+
+  const handleApplyTransfer = useCallback(async () => {
+    if (!transferPlan) return;
+    setIsImporting(true);
+    try {
+      await createBackup('Перенос списков и расписаний');
+      await applySelectiveTransfer(transferPlan);
+      await reloadData();
+      await loadVersions();
+      await loadBackups();
+      setTransferSource(null);
+      setTransferPlan(null);
+      showToast('Списки и расписания перенесены', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось перенести данные', 'error');
+    } finally {
+      setIsImporting(false);
+    }
+  }, [transferPlan, reloadData, loadVersions, loadBackups, showToast]);
 
   useEffect(() => {
     loadVersions();
@@ -268,14 +329,12 @@ export function StartPage() {
         return;
       }
 
-      newSchedule(pendingType);
-      const firstClass = pickFirstClass();
-      if (firstClass) {
-        setCurrentClass(firstClass);
-      }
-      setActiveTab('editor');
+      setCreateNameModalType(pendingType as 'template' | 'technical');
+      setCreateNameValue('');
+      setCreateLessonListId(selectedLessonListId);
+      setCreateNameModalOpen(true);
     }
-  }, [unsavedChanges, closeUnsavedModal, loadSchedule, pickFirstClass, setCurrentClass, setActiveTab, newSchedule, openCreateWeekly]);
+  }, [unsavedChanges, closeUnsavedModal, loadSchedule, pickFirstClass, setCurrentClass, setActiveTab, openCreateWeekly, selectedLessonListId]);
 
   // Handle "Save and proceed" in unsaved changes modal
   const handleSaveAndProceed = useCallback(async () => {
@@ -365,8 +424,7 @@ export function StartPage() {
   const handleExportJson = useCallback(async () => {
     try {
       const json = await exportToJson();
-      const date = new Date().toISOString().slice(0, 10);
-      const result = await saveJsonFile(json, `timetable-${date}.json`);
+      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
       markJsonSaved();
       showToast(
@@ -404,16 +462,17 @@ export function StartPage() {
     // For template/technical, prompt for a name first
     setCreateNameModalType(type as 'template' | 'technical');
     setCreateNameValue('');
+    setCreateLessonListId(selectedLessonListId);
     setCreateNameModalOpen(true);
-  }, [hasData, isDirty, openCreateWeekly]);
+  }, [hasData, isDirty, openCreateWeekly, selectedLessonListId]);
 
   const handleConfirmCreateName = useCallback(() => {
     setCreateNameModalOpen(false);
-    newSchedule(createNameModalType, undefined, undefined, undefined, undefined, createNameValue);
+    newSchedule(createNameModalType, undefined, undefined, undefined, undefined, createNameValue, createLessonListId);
     const firstClass = pickFirstClass();
     if (firstClass) setCurrentClass(firstClass);
     setActiveTab('editor');
-  }, [createNameModalType, createNameValue, newSchedule, pickFirstClass, setCurrentClass, setActiveTab]);
+  }, [createNameModalType, createNameValue, createLessonListId, newSchedule, pickFirstClass, setCurrentClass, setActiveTab]);
 
   // Load existing version
   const handleLoadVersion = useCallback(async (loadVersionId: string) => {
@@ -426,6 +485,7 @@ export function StartPage() {
         versionId: v.id!,
         versionType: v.type,
         versionName: v.name,
+        lessonListId: v.lessonListId,
         mondayDate: v.mondayDate,
         versionDaysPerWeek: v.daysPerWeek,
         substitutions: v.substitutions ?? [],
@@ -434,6 +494,7 @@ export function StartPage() {
         removedLessons: v.removedLessons,
         sickLeaves: v.sickLeaves,
         baseTemplateId: v.baseTemplateId,
+        baseTemplateSchedule: selectWeeklyBaseTemplate(v, readOnlyVersions)?.schedule,
       });
       const firstClass = pickFirstClass();
       if (firstClass) setCurrentClass(firstClass);
@@ -532,6 +593,9 @@ export function StartPage() {
             title="Импорт данных из файла JSON"
           >
             Открыть файл
+          </Button>
+          <Button variant="secondary" size="small" onClick={handleOpenTransfer} disabled={isImporting || isReadOnlyYear} title="Добавить списки занятий и расписания из другого файла без замены текущей базы">
+            Перенести из файла
           </Button>
           <Button
             variant="secondary"
@@ -685,6 +749,10 @@ export function StartPage() {
             autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter') handleConfirmCreateName(); }}
           />
+          <label className={styles.saveAsLabel} htmlFor="create-list">Список занятий:</label>
+          <select id="create-list" className={styles.saveAsInput} value={createLessonListId} onChange={event => setCreateLessonListId(event.target.value)}>
+            {lessonLists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+          </select>
           <div className={styles.saveAsActions}>
             <Button variant="ghost" onClick={() => setCreateNameModalOpen(false)} title="Отменить">
               Отмена
@@ -693,6 +761,7 @@ export function StartPage() {
               Создать
             </Button>
           </div>
+
         </div>
       </Modal>
 
@@ -830,6 +899,12 @@ export function StartPage() {
             }}
             autoFocus
           />
+          {saveAsType !== 'weekly' && <>
+            <label className={styles.saveAsLabel} htmlFor="save-as-list">Список занятий:</label>
+            <select id="save-as-list" className={styles.saveAsInput} value={saveAsLessonListId} onChange={event => setSaveAsLessonListId(event.target.value)}>
+              {lessonLists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+            </select>
+          </>}
           <div className={styles.saveAsActions}>
             <Button
               variant="ghost"
@@ -853,6 +928,40 @@ export function StartPage() {
 
       {/* New Year Wizard */}
       <NewYearWizard isOpen={wizardOpen} onClose={() => setWizardOpen(false)} />
+
+      <Modal isOpen={transferSource !== null} onClose={() => { setTransferSource(null); setTransferPlan(null); }} title="Перенести из другого файла" size="large">
+        {transferSource && <div className={styles.saveAsForm}>
+          <p>Файл от {new Date(transferSource.exportedAt).toLocaleString('ru-RU')}, формат {transferSource.version}. Текущие данные сохранятся.</p>
+          <strong>Списки занятий:</strong>
+          {transferSource.lessonLists.map(list => <label key={list.id}>
+            <input type="checkbox" checked={transferListIds.includes(list.id)} onChange={event => {
+              setTransferListIds(ids => event.target.checked ? [...ids, list.id] : ids.filter(id => id !== list.id));
+              setTransferPlan(null);
+            }} /> {list.name} (занятия: {transferSource.lessonRequirements.filter(req => req.lessonListId === list.id).length})
+          </label>)}
+          <strong>Расписания:</strong>
+          {transferSource.scheduleVersions.filter(version => transferListIds.includes(version.lessonListId ?? '')).map(version => <label key={version.id}>
+            <input type="checkbox" checked={transferVersionIds.includes(version.id)} onChange={event => {
+              setTransferVersionIds(ids => event.target.checked ? [...ids, version.id] : ids.filter(id => id !== version.id));
+              setTransferPlan(null);
+            }} /> {version.name} ({VERSION_TYPE_LABELS[version.type]})
+          </label>)}
+          {transferPlan && <div role="status">
+            <p>Списки занятий: {transferPlan.lessonLists.map(list => list.name).join(', ')}. Занятия: {transferPlan.lessonRequirements.length}. Расписания: {transferPlan.versions.length}.</p>
+            <p>Новые учителя: {transferPlan.teachers.length}, классы: {transferPlan.classes.length}, кабинеты: {transferPlan.rooms.length}, группы: {transferPlan.groups.length}.</p>
+            {transferPlan.conflicts.length > 0 && <p>Совпадающие имена с разными данными (останутся местные записи): {transferPlan.conflicts.join(', ')}.</p>}
+            {transferPlan.warnings.length > 0 && <div role="note">
+              <strong>Обратите внимание:</strong>
+              <ul>{transferPlan.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+            </div>}
+          </div>}
+          <div className={styles.saveAsActions}>
+            <Button variant="ghost" onClick={() => { setTransferSource(null); setTransferPlan(null); }}>Закрыть</Button>
+            <Button variant="secondary" disabled={transferListIds.length === 0} onClick={handlePreviewTransfer}>Проверить перенос</Button>
+            <Button variant="primary" disabled={!transferPlan || isImporting} onClick={handleApplyTransfer}>Перенести</Button>
+          </div>
+        </div>}
+      </Modal>
 
       {/* Import Confirm Modal */}
       <ImportConfirmModal

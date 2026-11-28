@@ -45,6 +45,8 @@ import { HintBar } from '@/components/common/HintBar';
 import { useToast } from '@/components/common/toastContext';
 import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
+import { useActiveRequirements } from '@/hooks/useActiveRequirements';
+import { formatTimetableJsonFilename } from '@/utils/dateFormat';
 import styles from './EditorPage.module.css';
 
 export function EditorPage() {
@@ -72,19 +74,19 @@ export function EditorPage() {
   const movingLesson = getMovingLesson(interaction);
 
   const {
-    classes, gapExcludedClasses, requirements, teachers, rooms, isReadOnlyYear,
+    classes, gapExcludedClasses, teachers, rooms, isReadOnlyYear,
   } = useDataStore(useShallow((s) => ({
     classes: s.classes,
     gapExcludedClasses: s.gapExcludedClasses,
-    requirements: s.lessonRequirements,
     teachers: s.teachers,
     rooms: s.rooms,
     isReadOnlyYear: s.isReadOnlyYear,
   })));
+  const requirements = useActiveRequirements();
 
   const {
     assignLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
-    historyIndex, historyLength, schedule, versionId, versionType, versionName,
+    historyIndex, historyLength, schedule, versionId, versionType, versionName, lessonListId,
     isDirty, jsonIsDirty, markSaved, markJsonSaved, temporaryLessons,
     lessonStatuses, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek,
     removedLessons, sickLeaves, mergePartnerLesson,
@@ -102,6 +104,7 @@ export function EditorPage() {
     versionId: s.versionId,
     versionType: s.versionType,
     versionName: s.versionName,
+    lessonListId: s.lessonListId,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
     markSaved: s.markSaved,
@@ -165,10 +168,10 @@ export function EditorPage() {
     ? editorDialog.dialog.data
     : null;
   const cleanupPlan = useMemo(
-    () => LESSON_LIST_RECONCILIATION_ENABLED
+    () => LESSON_LIST_RECONCILIATION_ENABLED && (versionType === 'template' || versionType === 'technical')
       ? findLessonListCleanupPlan(schedule, requirements, temporaryLessons)
       : { removals: [], missingCount: 0, excessCount: 0 },
-    [schedule, requirements, temporaryLessons]
+    [schedule, requirements, temporaryLessons, versionType]
   );
   const cleanupSignature = useMemo(
     () => getLessonListCleanupSignature(cleanupPlan),
@@ -178,7 +181,8 @@ export function EditorPage() {
     cleanupPlan,
     isReadOnlyYear,
     cleanupSignature,
-    dismissedCleanupSignature
+    dismissedCleanupSignature,
+    versionType === 'template' || versionType === 'technical'
   );
 
   useEffect(() => {
@@ -313,10 +317,11 @@ export function EditorPage() {
         lessonNum: removal.lessonNum,
         lessonIndex: removal.lessonIndex,
       })));
+      const remaining = findLessonListCleanupPlan(useScheduleStore.getState().schedule, requirements, temporaryLessons);
+      setDismissedCleanupSignature(getLessonListCleanupSignature(remaining));
       showToast(`Удалено из сетки: ${toRemove.length}`, 'success');
     }
-    setDismissedCleanupSignature(null);
-  }, [cleanupDeletionIds, cleanupPlan.removals, removeLessons, showToast]);
+  }, [cleanupDeletionIds, cleanupPlan.removals, removeLessons, requirements, temporaryLessons, showToast]);
 
   const toggleCleanupDeletion = useCallback((lessonId: string) => {
     setCleanupDeletionIds((current) => {
@@ -347,6 +352,7 @@ export function EditorPage() {
         const version = await createVersion({
           name,
           type: versionType,
+          lessonListId,
           schedule,
           temporaryLessons,
           lessonStatuses,
@@ -365,13 +371,12 @@ export function EditorPage() {
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, versionId, versionName, versionType, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
+  }, [isSaving, versionId, versionName, versionType, lessonListId, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
 
   const handleSaveJson = useCallback(async () => {
     try {
       const json = await exportToJson();
-      const date = new Date().toISOString().slice(0, 10);
-      const result = await saveJsonFile(json, `timetable-${date}.json`);
+      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
       markJsonSaved();
       showToast(
@@ -1012,14 +1017,14 @@ export function EditorPage() {
               <Button variant="ghost" size="small" onClick={() => setDismissedCleanupSignature(cleanupSignature)}>
                 Закрыть
               </Button>
-              <Button variant="danger" size="small" onClick={() => handleDeleteCleanupSelection()}>
+              <Button variant="danger" size="small" disabled={cleanupDeletionIds.size === 0} onClick={() => handleDeleteCleanupSelection()}>
                 Удалить
               </Button>
             </div>
           }
         >
           <p className={styles.cleanupIntro}>
-            Отметьте занятия, которых больше нет в списке занятий, чтобы удалить их из сетки.
+            Сверка со связанным списком занятий. Отметьте занятия, которые нужно убрать из сетки. «Закрыть» ничего не меняет.
           </p>
           <div className={styles.cleanupSummary}>
             <span>Отмечено к удалению: {cleanupDeletionIds.size}</span>

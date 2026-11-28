@@ -9,6 +9,10 @@ import type { Day, LessonNumber } from './constants';
  */
 export interface LessonRequirement {
   id: string;
+  /** Named lesson list that owns this requirement. Temporary lessons remain version-local. */
+  lessonListId?: string;
+  /** Stable lineage across list copies, used to map template lessons after edits. */
+  originRequirementId?: string;
   /** 'class' for regular lessons, 'group' for split groups */
   type: 'class' | 'group';
   /** Class name "10а" or group name "10а(д)" */

@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from 'react';
 import { useDataStore, useScheduleStore, useUIStore } from '@/stores';
+import { useActiveRequirements } from '@/hooks/useActiveRequirements';
 import { getAvailableLessonsForSlot, getCompletedCounts, getOffGridLessonKey } from '@/logic';
 import { extractGroupIndex } from '@/utils/formatLesson';
 import type { Day, LessonNumber, LessonRequirement, Teacher } from '@/types';
@@ -63,7 +64,7 @@ export function LessonSelectionList({
   const removedLessons = useScheduleStore((state) => state.removedLessons);
   const sickLeaves = useScheduleStore((state) => state.sickLeaves);
   const teachers = useDataStore((state) => state.teachers);
-  const lessonRequirements = useDataStore((state) => state.lessonRequirements);
+  const lessonRequirements = useActiveRequirements();
   const setHighlightedMovableTeacher = useUIStore((state) => state.setHighlightedMovableTeacher);
 
   // Completed occurrences reduce the available count but do not suppress the

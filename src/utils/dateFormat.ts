@@ -5,6 +5,12 @@
 const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const MONTHS_FULL = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
+/** Name a full timetable export using the user's local calendar and clock. */
+export function formatTimetableJsonFilename(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `timetable-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}.json`;
+}
+
 /**
  * Get Friday date from Monday date
  */

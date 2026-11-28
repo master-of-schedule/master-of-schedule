@@ -15,10 +15,11 @@ import { useFormSave } from '@/hooks/useFormSave';
 
 interface RequirementEditModalProps {
   requirement: LessonRequirement | null; // null = adding new
+  lessonListId: string;
   onClose: () => void;
 }
 
-export function RequirementEditModal({ requirement, onClose }: RequirementEditModalProps) {
+export function RequirementEditModal({ requirement, lessonListId, onClose }: RequirementEditModalProps) {
   const addRequirement = useDataStore((state) => state.addRequirement);
   const updateRequirement = useDataStore((state) => state.updateRequirement);
   const classes = useDataStore((state) => state.classes);
@@ -99,6 +100,7 @@ export function RequirementEditModal({ requirement, onClose }: RequirementEditMo
     }
 
     const data = {
+      lessonListId,
       type,
       classOrGroup: effectiveClassOrGroup,
       subject: subject.trim(),
@@ -124,6 +126,7 @@ export function RequirementEditModal({ requirement, onClose }: RequirementEditMo
     );
   }, [
     isNew,
+    lessonListId,
     type,
     classOrGroup,
     groupClass,
