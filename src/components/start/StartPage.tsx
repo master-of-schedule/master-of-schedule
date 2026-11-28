@@ -36,6 +36,7 @@ import { useJsonImportModal } from '@/hooks/useJsonImportModal';
 import { formatTimetableJsonFilename, formatWeekShort } from '@/utils/dateFormat';
 import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
+import { captureEditorBackup } from '@/logic/editorBackup';
 import styles from './StartPage.module.css';
 import type { Schedule } from '@/types';
 
@@ -344,13 +345,14 @@ export function StartPage() {
     }
 
     setIsSavingBeforeLoad(true);
+    const revision = useScheduleStore.getState().revision;
     try {
       await updateVersionSchedule(
         versionId, schedule, undefined, temporaryLessons, lessonStatuses,
         acknowledgedConflictKeys, removedLessons, sickLeaves
       );
       await updateVersionMetadata(versionId, { name: versionName });
-      markSaved(versionId, versionName);
+      markSaved(versionId, versionName, revision);
 
       await handleProceedWithoutSaving();
     } catch (err) {
@@ -423,10 +425,11 @@ export function StartPage() {
   // Handle JSON export
   const handleExportJson = useCallback(async () => {
     try {
-      const json = await exportToJson();
+      const snapshot = useScheduleStore.getState();
+      const json = await exportToJson(captureEditorBackup(snapshot));
       const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
-      markJsonSaved();
+      if (result === 'saved') markJsonSaved(snapshot.revision);
       showToast(
         result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
         result === 'saved' ? 'success' : 'info'

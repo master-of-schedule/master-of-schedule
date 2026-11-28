@@ -8,6 +8,7 @@ import { useUIStore, useDataStore, useScheduleStore, usePartnerStore } from '@/s
 import { useShallow } from 'zustand/react/shallow';
 import { createVersion, updateVersionSchedule, updateVersionMetadata } from '@/db';
 import { exportToJson, saveJsonFile } from '@/db/import-export';
+import { captureEditorBackup } from '@/logic/editorBackup';
 import {
   createScheduledLesson,
   createReplacementRoomDialog,
@@ -335,6 +336,7 @@ export function EditorPage() {
   // Handle save
   const handleSave = useCallback(async () => {
     if (isSaving) return;
+    const revision = useScheduleStore.getState().revision;
     setIsSaving(true);
     try {
       const name = versionName || `Расписание ${new Date().toLocaleDateString('ru-RU')}`;
@@ -346,7 +348,7 @@ export function EditorPage() {
           acknowledgedConflictKeys, removedLessons, sickLeaves
         );
         await updateVersionMetadata(versionId, { name });
-        markSaved(versionId, name);
+        markSaved(versionId, name, revision);
       } else {
         // Create new version
         const version = await createVersion({
@@ -362,7 +364,7 @@ export function EditorPage() {
           mondayDate: mondayDate ?? undefined,
           daysPerWeek: versionDaysPerWeek ?? undefined,
         });
-        markSaved(version.id, name);
+        markSaved(version.id, name, revision);
       }
       showToast('Расписание сохранено', 'success');
     } catch (err) {
@@ -375,10 +377,11 @@ export function EditorPage() {
 
   const handleSaveJson = useCallback(async () => {
     try {
-      const json = await exportToJson();
+      const snapshot = useScheduleStore.getState();
+      const json = await exportToJson(captureEditorBackup(snapshot));
       const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
-      markJsonSaved();
+      if (result === 'saved') markJsonSaved(snapshot.revision);
       showToast(
         result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
         result === 'saved' ? 'success' : 'info'

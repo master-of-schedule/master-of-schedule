@@ -9,6 +9,7 @@ import {
   mergeLessonImportData,
   parseExportData,
   importFromJson,
+  prepareExportVersions,
   getExportSummary,
   CURRENT_SCHEMA_VERSION,
   type ExportData,
@@ -831,6 +832,32 @@ describe('parseExportData', () => {
     expect(result.scheduleVersions[0].lessonStatuses).toBeUndefined();
     expect(result.scheduleVersions[0].removedLessons).toHaveLength(2);
     expect(result.scheduleVersions[0].removedLessons?.every(item => item.reason === 'completed')).toBe(true);
+  });
+});
+
+describe('prepareExportVersions', () => {
+  it('exports unsaved edits over the persisted version without changing the source', () => {
+    const persisted = {
+      id: 'backup-existing', name: 'Осенний шаблон', type: 'template' as const,
+      lessonListId: 'lesson-list-autumn', createdAt: new Date('2026-09-01'),
+      schedule: {}, substitutions: [], isActiveTemplate: true,
+    };
+    const edited = { ...persisted, name: 'Весенний шаблон', schedule: {
+      '5а': { 'Пн': { 1: { lessons: [{ id: 'l1', requirementId: 'r1', subject: 'Математика', teacher: 'Учитель А', room: '101' }] } } },
+    } };
+    const [version] = prepareExportVersions([persisted], [], edited);
+    expect(version.name).toBe('Весенний шаблон');
+    expect(version.schedule['5а']?.['Пн']?.[1]?.lessons[0]?.subject).toBe('Математика');
+    expect(version.isActiveTemplate).toBe(true);
+    expect(persisted.schedule).toEqual({});
+  });
+
+  it('includes an unsaved new version', () => {
+    const newVersion = {
+      id: 'backup-new', name: 'Новый шаблон', type: 'template' as const,
+      lessonListId: 'lesson-list-autumn', createdAt: new Date(), schedule: {}, substitutions: [],
+    };
+    expect(prepareExportVersions([], [], newVersion)).toContainEqual(expect.objectContaining({ id: 'backup-new' }));
   });
 });
 

@@ -242,28 +242,19 @@ export function getExportSummary(data: ExportData): ExportSummary {
 /**
  * Export all data to JSON
  */
-export async function exportToJson(): Promise<string> {
+export async function exportToJson(activeVersion?: Version): Promise<string> {
   const data = await getAllData();
   const versions = await getAllVersions();
   const appSettings = await getSettings();
 
   // Get full version data
-  const fullVersions: Version[] = [];
+  const loadedVersions: Version[] = [];
   for (const v of versions) {
     const full = await getVersion(v.id);
-    if (full) {
-      const cleanVersion = { ...full } as Version & { lessonListSnapshot?: unknown };
-      delete cleanVersion.lessonListSnapshot;
-      const removedLessons = migrateLegacyLessonStatuses(
-        requirementsForList(data.lessonRequirements, full.lessonListId),
-        full.temporaryLessons ?? [],
-        full.removedLessons ?? [],
-        full.lessonStatuses,
-        generateId,
-      );
-      fullVersions.push({ ...cleanVersion, removedLessons, lessonStatuses: undefined });
-    }
+    if (full) loadedVersions.push(full);
   }
+
+  const fullVersions = prepareExportVersions(loadedVersions, data.lessonRequirements, activeVersion);
 
   const exportData: ExportData = {
     version: CURRENT_SCHEMA_VERSION,
@@ -278,6 +269,28 @@ export async function exportToJson(): Promise<string> {
   };
 
   return JSON.stringify(exportData, null, 2);
+}
+
+export function prepareExportVersions(versions: Version[], requirements: LessonRequirement[], activeVersion?: Version): Version[] {
+  const fullVersions: Version[] = [];
+  for (const full of versions) {
+      const cleanVersion = { ...full } as Version & { lessonListSnapshot?: unknown };
+      delete cleanVersion.lessonListSnapshot;
+      const version = activeVersion?.id === full.id ? { ...cleanVersion, ...activeVersion, createdAt: full.createdAt, isActiveTemplate: full.isActiveTemplate, comment: full.comment } : cleanVersion;
+      const removedLessons = migrateLegacyLessonStatuses(
+        requirementsForList(requirements, version.lessonListId),
+        version.temporaryLessons ?? [],
+        version.removedLessons ?? [],
+        version.lessonStatuses,
+        generateId,
+      );
+      fullVersions.push({ ...version, removedLessons, lessonStatuses: undefined });
+  }
+  if (activeVersion && !fullVersions.some(version => version.id === activeVersion.id)) {
+    fullVersions.push({ ...activeVersion, lessonStatuses: undefined });
+  }
+
+  return fullVersions;
 }
 
 /**

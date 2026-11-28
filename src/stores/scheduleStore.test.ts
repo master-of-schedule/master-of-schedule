@@ -168,6 +168,25 @@ describe('isDirty', () => {
     expect(useScheduleStore.getState().isDirty).toBe(false);
   });
 
+  it('keeps dirty flags when a save completes after a newer edit', () => {
+    const state = useScheduleStore.getState();
+    const capturedRevision = state.revision;
+    state.updateVersionName('После начала сохранения');
+    state.markSaved('v1', 'Старое имя', capturedRevision);
+    state.markJsonSaved(capturedRevision);
+    expect(useScheduleStore.getState()).toMatchObject({
+      versionName: 'После начала сохранения', isDirty: true, jsonIsDirty: true,
+    });
+  });
+
+  it('keeps the backup warning after switching versions', () => {
+    useScheduleStore.getState().markBackupDirty();
+    useScheduleStore.getState().loadSchedule({
+      schedule: {}, versionId: 'next', versionType: 'template', versionName: 'Другой шаблон',
+    });
+    expect(useScheduleStore.getState().jsonIsDirty).toBe(true);
+  });
+
   it('is cleared by loadSchedule', () => {
     useScheduleStore.setState({ isDirty: true });
     useScheduleStore.getState().loadSchedule({

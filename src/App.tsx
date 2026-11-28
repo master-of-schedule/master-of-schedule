@@ -18,6 +18,7 @@ import { Button } from '@/components/common/Button';
 import { useToast } from '@/components/common/toastContext';
 import { checkForUpdate } from '@/logic/updateCheck';
 import { openExternalUrl } from '@/logic/openExternalUrl';
+import { hasBackupRelevantDataChange } from '@/logic/backupTracking';
 import './styles/global.css';
 
 export function App() {
@@ -37,6 +38,10 @@ export function App() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => useDataStore.subscribe((current, previous) => {
+    if (hasBackupRelevantDataChange(previous, current)) useScheduleStore.getState().markBackupDirty();
+  }), []);
 
   const checkRshrUpdate = useCallback(async (force = false) => {
     const result = await checkForUpdate({
@@ -120,6 +125,7 @@ export function App() {
     setIsSavingClose(true);
     try {
       const s = useScheduleStore.getState();
+      const revision = s.revision;
       const name = s.versionName || `Расписание ${new Date().toLocaleDateString('ru-RU')}`;
       if (s.versionId) {
         await updateVersionSchedule(
@@ -127,7 +133,7 @@ export function App() {
           s.acknowledgedConflictKeys, s.removedLessons, s.sickLeaves
         );
         await updateVersionMetadata(s.versionId, { name });
-        s.markSaved(s.versionId, name);
+        s.markSaved(s.versionId, name, revision);
       } else {
         const version = await createVersion({
           name,
@@ -142,7 +148,7 @@ export function App() {
           mondayDate: s.mondayDate ?? undefined,
           daysPerWeek: s.versionDaysPerWeek ?? undefined,
         });
-        s.markSaved(version.id, name);
+        s.markSaved(version.id, name, revision);
       }
     } catch (err) {
       console.error('Save error on close:', err);
