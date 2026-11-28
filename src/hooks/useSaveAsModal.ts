@@ -78,7 +78,7 @@ export function useSaveAsModal(params: UseSaveAsModalParams): UseSaveAsModalRetu
         saveAsType === 'weekly' && saveAsMondayDate ? new Date(saveAsMondayDate) : undefined,
         undefined,
         saveAsType === 'weekly' ? saveAsDays : undefined,
-        saveAsType === 'template' ? saveAsLessonListId : undefined,
+        saveAsType === 'weekly' ? undefined : saveAsLessonListId,
       );
       await loadVersions();
       setSaveAsModalOpen(false);

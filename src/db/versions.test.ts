@@ -23,6 +23,32 @@ beforeEach(() => {
 });
 
 describe('duplicateVersion', () => {
+  it('copies a technical schedule to another lesson list and remaps matching lessons', async () => {
+    const source = {
+      id: 'technical-autumn', name: 'Осеннее техническое', type: 'technical' as const,
+      lessonListId: 'autumn', createdAt: new Date('2026-01-01'), substitutions: [],
+      schedule: { '5а': { Пн: { 1: { lessons: [{
+        id: 'placed', requirementId: 'autumn-req', subject: 'Математика',
+        teacher: 'Учитель А', room: '101',
+      }] } } } },
+    };
+    mockDb.versions.get.mockResolvedValue(source);
+    mockDb.versions.add.mockResolvedValue('copy-id');
+    mockDb.lessonRequirements.toArray.mockResolvedValue([
+      { id: 'autumn-req', lessonListId: 'autumn', type: 'class', classOrGroup: '5а',
+        subject: 'Математика', teacher: 'Учитель А', countPerWeek: 1 },
+      { id: 'spring-req', lessonListId: 'spring', originRequirementId: 'autumn-req',
+        type: 'class', classOrGroup: '5а', subject: 'Математика', teacher: 'Учитель А', countPerWeek: 1 },
+    ]);
+
+    const copy = await duplicateVersion('technical-autumn', 'Весеннее техническое', 'technical',
+      undefined, undefined, undefined, 'spring');
+
+    expect(copy.lessonListId).toBe('spring');
+    expect(copy.schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe('spring-req');
+    expect(source.schedule['5а'].Пн[1].lessons[0].requirementId).toBe('autumn-req');
+  });
+
   it('copies acknowledged conflicts with a technical schedule into its weekly copy', async () => {
     const source = {
       id: 'technical-1', name: 'Техническое', type: 'technical' as const,

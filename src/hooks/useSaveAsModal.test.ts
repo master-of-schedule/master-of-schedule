@@ -47,7 +47,7 @@ describe('useSaveAsModal', () => {
       await result.current.handleSaveAs();
     });
 
-    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Техническое', 'technical', undefined, undefined, undefined, undefined);
+    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Техническое', 'technical', undefined, undefined, undefined, 'lesson-list-autumn');
     expect(result.current.saveAsModalOpen).toBe(false);
     expect(loadVersions).toHaveBeenCalledOnce();
   });
@@ -61,6 +61,34 @@ describe('useSaveAsModal', () => {
     });
     await act(async () => { await result.current.handleSaveAs(); });
     expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Техническое', 'template', undefined, undefined, undefined, 'spring');
+  });
+
+  it('passes the chosen lesson list when copying into a technical schedule', async () => {
+    const { result } = renderHook(() => useSaveAsModal(params));
+    act(() => {
+      result.current.handleOpenSaveAs('v-1', 'Осеннее техническое', 'technical', createMouseEvent(), 'fall');
+      result.current.setSaveAsLessonListId('spring');
+    });
+
+    await act(async () => { await result.current.handleSaveAs(); });
+
+    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Осеннее техническое', 'technical',
+      undefined, undefined, undefined, 'spring');
+  });
+
+  it('keeps weekly copies linked to their source list', async () => {
+    const { result } = renderHook(() => useSaveAsModal(params));
+    act(() => {
+      result.current.handleOpenSaveAs('v-1', 'Осеннее техническое', 'technical', createMouseEvent(), 'fall');
+      result.current.setSaveAsType('weekly');
+      result.current.setSaveAsLessonListId('spring');
+      result.current.setSaveAsMondayDate('2026-11-30');
+    });
+
+    await act(async () => { await result.current.handleSaveAs(); });
+
+    expect(duplicateVersion).toHaveBeenCalledWith('v-1', 'Осеннее техническое', 'weekly',
+      new Date('2026-11-30'), undefined, 5, undefined);
   });
 
   it('handleSaveAs does not call duplicateVersion when name is empty for non-weekly', async () => {

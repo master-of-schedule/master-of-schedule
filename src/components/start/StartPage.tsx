@@ -900,7 +900,7 @@ export function StartPage() {
             }}
             autoFocus
           />
-          {saveAsType === 'template' && <>
+          {saveAsType !== 'weekly' && <>
             <label className={styles.saveAsLabel} htmlFor="save-as-list">Список занятий:</label>
             <select id="save-as-list" className={styles.saveAsInput} value={saveAsLessonListId} onChange={event => setSaveAsLessonListId(event.target.value)}>
               {lessonLists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
