@@ -46,6 +46,7 @@ import { useToast } from '@/components/common/toastContext';
 import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
 import { useActiveRequirements } from '@/hooks/useActiveRequirements';
+import { formatTimetableJsonFilename } from '@/utils/dateFormat';
 import styles from './EditorPage.module.css';
 
 export function EditorPage() {
@@ -375,8 +376,7 @@ export function EditorPage() {
   const handleSaveJson = useCallback(async () => {
     try {
       const json = await exportToJson();
-      const date = new Date().toISOString().slice(0, 10);
-      const result = await saveJsonFile(json, `timetable-${date}.json`);
+      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
       markJsonSaved();
       showToast(

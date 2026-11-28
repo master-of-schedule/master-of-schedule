@@ -33,7 +33,7 @@ import { useBackupList } from '@/hooks/useBackupList';
 import { useSaveAsModal } from '@/hooks/useSaveAsModal';
 import { useCreateWeeklyModal } from '@/hooks/useCreateWeeklyModal';
 import { useJsonImportModal } from '@/hooks/useJsonImportModal';
-import { formatWeekShort } from '@/utils/dateFormat';
+import { formatTimetableJsonFilename, formatWeekShort } from '@/utils/dateFormat';
 import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
 import styles from './StartPage.module.css';
@@ -424,8 +424,7 @@ export function StartPage() {
   const handleExportJson = useCallback(async () => {
     try {
       const json = await exportToJson();
-      const date = new Date().toISOString().slice(0, 10);
-      const result = await saveJsonFile(json, `timetable-${date}.json`);
+      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
       markJsonSaved();
       showToast(
