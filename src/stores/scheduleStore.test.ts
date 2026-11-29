@@ -168,6 +168,25 @@ describe('isDirty', () => {
     expect(useScheduleStore.getState().isDirty).toBe(false);
   });
 
+  it('keeps dirty flags when a save completes after a newer edit', () => {
+    const state = useScheduleStore.getState();
+    const capturedRevision = state.revision;
+    state.updateVersionName('После начала сохранения');
+    state.markSaved('v1', 'Старое имя', capturedRevision);
+    state.markJsonSaved(capturedRevision);
+    expect(useScheduleStore.getState()).toMatchObject({
+      versionName: 'После начала сохранения', isDirty: true, jsonIsDirty: true,
+    });
+  });
+
+  it('keeps the backup warning after switching versions', () => {
+    useScheduleStore.getState().markBackupDirty();
+    useScheduleStore.getState().loadSchedule({
+      schedule: {}, versionId: 'next', versionType: 'template', versionName: 'Другой шаблон',
+    });
+    expect(useScheduleStore.getState().jsonIsDirty).toBe(true);
+  });
+
   it('is cleared by loadSchedule', () => {
     useScheduleStore.setState({ isDirty: true });
     useScheduleStore.getState().loadSchedule({
@@ -719,6 +738,63 @@ function loadWeeklyLesson(overrides: Partial<ScheduledLesson> = {}) {
 }
 
 describe('weekly removal categories', () => {
+  it('moves a substitution with one undo step and preserves union payment', () => {
+    loadWeeklyLesson({ teacher: 'Учитель Б', originalTeacher: 'Иванова Т.С.', isSubstitution: true, isUnionSubstitution: true });
+    const before = useScheduleStore.getState().history.length;
+    const result = useScheduleStore.getState().moveLesson({
+      source: { className: '5а', day: 'Пн', lessonNum: 1, lessonIndex: 0, expectedLessonId: 'l1' },
+      target: { className: '5а', day: 'Вт', lessonNum: 2 }, room: '202',
+    });
+    expect(result).toBe(true);
+    let state = useScheduleStore.getState();
+    expect(state.history).toHaveLength(before + 1);
+    expect(state.removedLessons).toEqual([]);
+    expect(state.schedule['5а'].Вт?.[2]?.lessons[0]).toMatchObject({ id: 'l1', room: '202', isUnionSubstitution: true });
+    state.undo();
+    state = useScheduleStore.getState();
+    expect(state.schedule['5а'].Пн?.[1]?.lessons[0].id).toBe('l1');
+    expect(state.schedule['5а'].Вт?.[2]?.lessons ?? []).toEqual([]);
+    state.redo();
+    expect(useScheduleStore.getState().schedule['5а'].Вт?.[2]?.lessons[0].id).toBe('l1');
+  });
+
+  it('rejects a stale move without removing another lesson', () => {
+    loadWeeklyLesson();
+    const before = useScheduleStore.getState().history.length;
+    expect(useScheduleStore.getState().moveLesson({
+      source: { className: '5а', day: 'Пн', lessonNum: 1, lessonIndex: 0, expectedLessonId: 'stale' },
+      target: { className: '5а', day: 'Вт', lessonNum: 2 }, room: '202',
+    })).toBe(false);
+    expect(useScheduleStore.getState().history).toHaveLength(before);
+    expect(useScheduleStore.getState().schedule['5а'].Пн?.[1]?.lessons[0].id).toBe('l1');
+  });
+
+  it('replaces a weekly lesson in one history entry and retains the old occurrence off-grid', () => {
+    loadWeeklyLesson();
+    const before = useScheduleStore.getState().history.length;
+    const replacement = { ...makeLesson(), id: 'replacement', teacher: 'Учитель Б',
+      originalTeacher: 'Иванова Т.С.', isSubstitution: true };
+    expect(useScheduleStore.getState().replaceLesson({ className: '5а', day: 'Пн', lessonNum: 1,
+      lessonIndex: 0, expectedLessonId: 'l1', newLesson: replacement })).toBe(true);
+    let state = useScheduleStore.getState();
+    expect(state.history).toHaveLength(before + 1);
+    expect(state.removedLessons).toHaveLength(1);
+    expect(state.schedule['5а'].Пн?.[1]?.lessons).toEqual([replacement]);
+    state.undo();
+    state = useScheduleStore.getState();
+    expect(state.removedLessons).toEqual([]);
+    expect(state.schedule['5а'].Пн?.[1]?.lessons[0].id).toBe('l1');
+  });
+
+  it('rejects a stale replacement without changing the grid', () => {
+    loadWeeklyLesson();
+    const before = useScheduleStore.getState().history.length;
+    expect(useScheduleStore.getState().replaceLesson({ className: '5а', day: 'Пн', lessonNum: 1,
+      lessonIndex: 0, expectedLessonId: 'old-id', newLesson: { ...makeLesson(), id: 'replacement' } })).toBe(false);
+    expect(useScheduleStore.getState().history).toHaveLength(before);
+    expect(useScheduleStore.getState().schedule['5а'].Пн?.[1]?.lessons[0].id).toBe('l1');
+  });
+
   it('records an ordinary removal and restores the category through undo/redo', () => {
     loadWeeklyLesson();
 

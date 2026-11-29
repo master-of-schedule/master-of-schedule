@@ -5,6 +5,8 @@
 import { useState, useCallback } from 'react';
 import { pickJsonFile, importFromJson, parseExportData, getExportSummary } from '@/db/import-export';
 import { createBackup } from '@/db/backup';
+import { captureEditorBackup } from '@/logic/editorBackup';
+import { useScheduleStore } from '@/stores/scheduleStore';
 import type { ExportSummary } from '@/db/import-export';
 
 export interface UseJsonImportModalParams {
@@ -58,7 +60,7 @@ export function useJsonImportModal(params: UseJsonImportModalParams): UseJsonImp
     setIsImporting(true);
     try {
       if (hasData) {
-        await createBackup('Импорт JSON');
+        await createBackup('Импорт JSON', captureEditorBackup(useScheduleStore.getState()));
       }
       await importFromJson(pendingImportJson);
       await reloadData();

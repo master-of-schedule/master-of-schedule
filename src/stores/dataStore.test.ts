@@ -9,6 +9,13 @@ vi.mock('@/db/import-export', () => ({
   parseExportData: vi.fn(),
 }));
 
+vi.mock('@/db/database', () => ({
+  db: {
+    teachers: {}, rooms: {}, classes: {}, groups: {}, lessonRequirements: {}, versions: {}, settings: {},
+    transaction: vi.fn(async (_mode, _tables, action) => action()),
+  },
+}));
+
 // Mock partnerStore to prevent IDB access during reloadData
 vi.mock('./partnerStore', () => ({
   usePartnerStore: {
@@ -58,6 +65,7 @@ vi.mock('@/db', () => ({
 import { useDataStore } from './dataStore';
 import * as db from '@/db';
 import * as importExport from '@/db/import-export';
+import { db as rawDb } from '@/db/database';
 
 describe('dataStore mutations', () => {
   beforeEach(() => {
@@ -101,6 +109,14 @@ describe('dataStore mutations', () => {
   });
 
   describe('Teacher mutations', () => {
+    it('leaves in-memory names unchanged if a transactional cascade fails', async () => {
+      useDataStore.setState({ teachers: { 'Учитель А': { id: 'teacher-1', name: 'Учитель А', subjects: [], bans: {} } } });
+      vi.mocked(db.cascadeTeacherRename).mockRejectedValueOnce(new Error('write failed'));
+      await expect(useDataStore.getState().updateTeacher('teacher-1', { name: 'Учитель Б' })).rejects.toThrow('write failed');
+      expect(useDataStore.getState().teachers['Учитель А']).toBeDefined();
+      expect(useDataStore.getState().teachers['Учитель Б']).toBeUndefined();
+      expect(rawDb.transaction).toHaveBeenCalled();
+    });
     it('addTeacher adds teacher to store and database', async () => {
       const { addTeacher } = useDataStore.getState();
 

@@ -17,6 +17,18 @@ interface Props {
 }
 
 export function AssignPage({ plan }: Props) {
+  if (!plan) {
+    return (
+      <div className={styles.placeholder}>
+        <h2>Назначения</h2>
+        <p>Сначала загрузите учебный план (вкладка 1)</p>
+      </div>
+    );
+  }
+  return <AssignPageWithPlan plan={plan} />;
+}
+
+function AssignPageWithPlan({ plan }: { plan: CurriculumPlan }) {
   const {
     teachers,
     deptGroups,
@@ -48,7 +60,6 @@ export function AssignPage({ plan }: Props) {
   type AssignSnapshot = { assignments: Assignment[] };
   const history = useHistory<AssignSnapshot>();
   const assignmentsRef = useRef(assignments);
-  assignmentsRef.current = assignments;
 
   function pushHistory(description?: string) {
     history.push({ assignments: [...assignmentsRef.current] }, description);
@@ -71,10 +82,14 @@ export function AssignPage({ plan }: Props) {
   // Stable refs so the keyboard handler never goes stale
   const handleUndoRef = useRef(handleUndo);
   const handleRedoRef = useRef(handleRedo);
-  handleUndoRef.current = handleUndo;
-  handleRedoRef.current = handleRedo;
   const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
+
+  useEffect(() => {
+    assignmentsRef.current = assignments;
+    handleUndoRef.current = handleUndo;
+    handleRedoRef.current = handleRedo;
+    activeTabRef.current = activeTab;
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -109,15 +124,6 @@ export function AssignPage({ plan }: Props) {
     const subjectSet = new Set(tableSubjects);
     bulkSetAssignments(
       assignmentsRef.current.filter((a) => !(a.className === cn && subjectSet.has(a.subject))),
-    );
-  }
-
-  if (!plan) {
-    return (
-      <div className={styles.placeholder}>
-        <h2>Назначения</h2>
-        <p>Сначала загрузите учебный план (вкладка 1)</p>
-      </div>
     );
   }
 

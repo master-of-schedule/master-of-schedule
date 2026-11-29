@@ -58,3 +58,8 @@ export function createScheduledLesson(
 
   return lesson;
 }
+
+/** Copy a placed occurrence without dropping replacement or override metadata. */
+export function copyScheduledLesson(lesson: ScheduledLesson, room = lesson.room): ScheduledLesson {
+  return { ...lesson, id: generateId(), room };
+}

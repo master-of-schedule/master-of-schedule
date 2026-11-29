@@ -5,6 +5,7 @@ import {
   canUseRegularPlacementTarget,
   getAssigningLesson,
   getAssigningRemovedLessonIds,
+  getAssigningSubstitution,
   getCopiedLesson,
   getInteractionRequirement,
   getMovingLesson,
@@ -50,7 +51,8 @@ const requirement: LessonRequirement = {
 
 const copiedLesson: CopiedLessonData = {
   requirement,
-  room: '-101-',
+  lesson: { id: 'lesson-1', requirementId: requirement.id, subject: requirement.subject,
+    teacher: requirement.teacher, room: '-101-' },
   sourceRef: {
     className: '5а',
     day: 'Пн',
@@ -60,8 +62,8 @@ const copiedLesson: CopiedLessonData = {
 };
 
 const movingLesson: MovingLessonData = {
-  ...copiedLesson,
-  teacher: requirement.teacher,
+  sourceRef: copiedLesson.sourceRef,
+  lesson: copiedLesson.lesson,
 };
 
 describe('canUseForcePlacement', () => {
@@ -122,6 +124,15 @@ describe('reduceEditorInteraction', () => {
 
     expect(getAssigningLesson(assigning)).toBe(requirement);
     expect(getAssigningRemovedLessonIds(assigning)).toEqual(['removed-1', 'removed-2']);
+  });
+
+  it('cancels a replacement draft before a normal lesson is selected', () => {
+    const draft = reduceEditorInteraction({ type: 'idle' }, { type: 'SELECT_LESSON',
+      lesson: requirement, substitution: { originalTeacher: 'Учитель 2', isUnionSubstitution: true } });
+    expect(getAssigningSubstitution(draft)).toMatchObject({ isUnionSubstitution: true });
+    const normal = reduceEditorInteraction(reduceEditorInteraction(draft, { type: 'CANCEL' }),
+      { type: 'SELECT_LESSON', lesson: requirement });
+    expect(getAssigningSubstitution(normal)).toBeNull();
   });
 });
 
@@ -203,11 +214,13 @@ describe('partner merge handoff', () => {
 
 describe('createReplacementRoomDialog', () => {
   it('keeps the occupied lesson as a deferred replacement source', () => {
-    expect(createReplacementRoomDialog({ day: 'Вт', lessonNum: 2, lessonIndex: 0 }, '5а')).toEqual({
+    expect(createReplacementRoomDialog({ day: 'Вт', lessonNum: 2, lessonIndex: 0,
+      currentLesson: { id: 'lesson-1', requirementId: 'req-1', subject: 'Математика', teacher: 'Учитель 1' },
+    }, '5а')).toEqual({
       day: 'Вт',
       lessonNum: 2,
       fromReplacement: true,
-      replacementSource: { className: '5а', day: 'Вт', lessonNum: 2, lessonIndex: 0 },
+      replacementSource: { className: '5а', day: 'Вт', lessonNum: 2, lessonIndex: 0, expectedLessonId: 'lesson-1' },
     });
   });
 

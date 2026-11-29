@@ -2,19 +2,22 @@
  * EditorPage - Main schedule editor layout
  */
 
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import type { Day, LessonNumber, Room, ScheduledLesson, LessonRequirement, Teacher } from '@/types';
 import { useUIStore, useDataStore, useScheduleStore, usePartnerStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
-import { createVersion, updateVersionSchedule, updateVersionMetadata } from '@/db';
+import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
 import { exportToJson, saveJsonFile } from '@/db/import-export';
+import { captureEditorBackup } from '@/logic/editorBackup';
 import {
   createScheduledLesson,
+  copyScheduledLesson,
   createReplacementRoomDialog,
   createPendingPartnerMerge,
   findRequirementForScheduledLesson,
   getAssigningLesson,
   getAssigningRemovedLessonIds,
+  getAssigningSubstitution,
   getAvailableRooms,
   findLessonListCleanupPlan,
   getLessonListCleanupSignature,
@@ -70,6 +73,7 @@ export function EditorPage() {
   })));
   const selectedLesson = getAssigningLesson(interaction);
   const selectedRemovedLessonIds = getAssigningRemovedLessonIds(interaction);
+  const substitutionDraft = getAssigningSubstitution(interaction);
   const copiedLesson = getCopiedLesson(interaction);
   const movingLesson = getMovingLesson(interaction);
 
@@ -85,13 +89,13 @@ export function EditorPage() {
   const requirements = useActiveRequirements();
 
   const {
-    assignLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
-    historyIndex, historyLength, schedule, versionId, versionType, versionName, lessonListId,
-    isDirty, jsonIsDirty, markSaved, markJsonSaved, temporaryLessons,
-    lessonStatuses, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek,
-    removedLessons, sickLeaves, mergePartnerLesson,
+    assignLesson, replaceLesson, moveLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
+    historyIndex, historyLength, schedule, versionType,
+    isDirty, jsonIsDirty, markJsonSaved, temporaryLessons, mergePartnerLesson,
   } = useScheduleStore(useShallow((s) => ({
     assignLesson: s.assignLesson,
+    replaceLesson: s.replaceLesson,
+    moveLesson: s.moveLesson,
     removeLesson: s.removeLesson,
     removeLessonTemporarily: s.removeLessonTemporarily,
     removeLessons: s.removeLessons,
@@ -101,22 +105,12 @@ export function EditorPage() {
     historyIndex: s.historyIndex,
     historyLength: s.history.length,
     schedule: s.schedule,
-    versionId: s.versionId,
     versionType: s.versionType,
-    versionName: s.versionName,
-    lessonListId: s.lessonListId,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
-    markSaved: s.markSaved,
     markJsonSaved: s.markJsonSaved,
     temporaryLessons: s.temporaryLessons,
-    lessonStatuses: s.lessonStatuses,
-    removedLessons: s.removedLessons,
-    sickLeaves: s.sickLeaves,
     mergePartnerLesson: s.mergePartnerLesson,
-    acknowledgedConflictKeys: s.acknowledgedConflictKeys,
-    mondayDate: s.mondayDate,
-    versionDaysPerWeek: s.versionDaysPerWeek,
   })));
 
   const { partnerData, clearPartnerFile } = usePartnerStore(useShallow((s) => ({
@@ -129,9 +123,6 @@ export function EditorPage() {
   const [dismissedCleanupSignature, setDismissedCleanupSignature] = useState<string | null>(null);
   const [cleanupDeletionIds, setCleanupDeletionIds] = useState<Set<string>>(() => new Set());
   const { showToast } = useToast();
-
-  // Track substitution metadata across the replacement → room picker flow
-  const substitutionRef = useRef<{ originalTeacher: string; isUnionSubstitution?: boolean } | null>(null);
 
   // Student count for current class (used for room capacity validation)
   // For group lessons, skip capacity check (any group fits any room)
@@ -260,7 +251,11 @@ export function EditorPage() {
       // Bulk assignment mode
       if (roomDialogData.bulkCells && roomDialogData.bulkCells.length > 0) {
         for (const cell of roomDialogData.bulkCells) {
-          const lesson = createScheduledLesson(selectedLesson, room.shortName);
+          const lesson = createScheduledLesson(selectedLesson, room.shortName, {
+            originalTeacher: substitutionDraft?.originalTeacher,
+            isSubstitution: !!substitutionDraft,
+            isUnionSubstitution: substitutionDraft?.isUnionSubstitution,
+          });
           assignLesson({
             className: cell.className,
             day: cell.day,
@@ -271,33 +266,35 @@ export function EditorPage() {
         }
         clearCellSelection();
       } else if (currentClass) {
-        if (roomDialogData.replacementSource) {
-          removeLesson(roomDialogData.replacementSource);
-        }
-
-        // Single cell assignment
         const opts = {
-          originalTeacher: substitutionRef.current?.originalTeacher,
-          isSubstitution: substitutionRef.current ? true : undefined,
-          isUnionSubstitution: substitutionRef.current?.isUnionSubstitution ? true : undefined,
+          originalTeacher: substitutionDraft?.originalTeacher,
+          isSubstitution: !!substitutionDraft,
+          isUnionSubstitution: substitutionDraft?.isUnionSubstitution,
           forceOverride: roomDialogData.forceOverride ? true : undefined,
         };
-        substitutionRef.current = null;
         const lesson = createScheduledLesson(selectedLesson, room.shortName, opts);
-
-        assignLesson({
-          className: currentClass,
-          day: roomDialogData.day,
-          lessonNum: roomDialogData.lessonNum,
-          lesson,
-          removedLessonIds: selectedRemovedLessonIds,
-        });
+        if (roomDialogData.replacementSource) {
+          const success = replaceLesson({
+            ...roomDialogData.replacementSource,
+            newLesson: lesson,
+            removedLessonIds: selectedRemovedLessonIds,
+          });
+          if (!success) showToast('Исходное занятие изменилось. Выберите его снова.', 'warning');
+        } else {
+          assignLesson({
+            className: currentClass,
+            day: roomDialogData.day,
+            lessonNum: roomDialogData.lessonNum,
+            lesson,
+            removedLessonIds: selectedRemovedLessonIds,
+          });
+        }
       }
 
       editorDialog.close();
       selectLesson(null);
     },
-    [selectedLesson, selectedRemovedLessonIds, roomDialogData, currentClass, assignLesson, removeLesson, editorDialog, selectLesson, clearCellSelection, pendingPartnerMerge, mergePartnerLesson]
+    [selectedLesson, selectedRemovedLessonIds, substitutionDraft, roomDialogData, currentClass, assignLesson, replaceLesson, editorDialog, selectLesson, clearCellSelection, pendingPartnerMerge, mergePartnerLesson, showToast]
   );
 
   // Clear partner file and restore saved partner class schedules
@@ -337,48 +334,23 @@ export function EditorPage() {
     if (isSaving) return;
     setIsSaving(true);
     try {
-      const name = versionName || `Расписание ${new Date().toLocaleDateString('ru-RU')}`;
-
-      if (versionId) {
-        // Update existing version
-        await updateVersionSchedule(
-          versionId, schedule, undefined, temporaryLessons, lessonStatuses,
-          acknowledgedConflictKeys, removedLessons, sickLeaves
-        );
-        await updateVersionMetadata(versionId, { name });
-        markSaved(versionId, name);
-      } else {
-        // Create new version
-        const version = await createVersion({
-          name,
-          type: versionType,
-          lessonListId,
-          schedule,
-          temporaryLessons,
-          lessonStatuses,
-          removedLessons,
-          sickLeaves,
-          acknowledgedConflictKeys,
-          mondayDate: mondayDate ?? undefined,
-          daysPerWeek: versionDaysPerWeek ?? undefined,
-        });
-        markSaved(version.id, name);
-      }
-      showToast('Расписание сохранено', 'success');
+      const result = await saveCurrentVersion();
+      showToast(result.savedCurrentRevision ? 'Расписание сохранено' : 'Предыдущие изменения сохранены; есть новые правки', result.savedCurrentRevision ? 'success' : 'info');
     } catch (err) {
       console.error('Save error:', err);
       showToast('Ошибка сохранения', 'error');
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving, versionId, versionName, versionType, lessonListId, schedule, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, mondayDate, versionDaysPerWeek, markSaved, showToast]);
+  }, [isSaving, showToast]);
 
   const handleSaveJson = useCallback(async () => {
     try {
-      const json = await exportToJson();
+      const snapshot = useScheduleStore.getState();
+      const json = await exportToJson(captureEditorBackup(snapshot));
       const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
-      markJsonSaved();
+      if (result === 'saved') markJsonSaved(snapshot.revision);
       showToast(
         result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
         result === 'saved' ? 'success' : 'info'
@@ -403,7 +375,7 @@ export function EditorPage() {
         const req = copiedLesson.requirement;
 
         // Build the lesson to paste
-        const lesson = createScheduledLesson(req, copiedLesson.room);
+        const lesson = copyScheduledLesson(copiedLesson.lesson);
 
         // Check remaining count using current schedule (source not removed)
         const mergedReqs = mergeWithTemporaryLessons(requirements, temporaryLessons);
@@ -473,7 +445,11 @@ export function EditorPage() {
 
       // Auto-select first available room
       const room = availableRooms[0];
-      const lesson = createScheduledLesson(selectedLesson, room.shortName);
+      const lesson = createScheduledLesson(selectedLesson, room.shortName, {
+        originalTeacher: substitutionDraft?.originalTeacher,
+        isSubstitution: !!substitutionDraft,
+        isUnionSubstitution: substitutionDraft?.isUnionSubstitution,
+      });
 
       assignLesson({
         className: currentClass,
@@ -485,7 +461,7 @@ export function EditorPage() {
 
       selectLesson(null);
     },
-    [selectedLesson, selectedRemovedLessonIds, currentClass, schedule, rooms, classes, currentClassStudentCount, assignLesson, selectLesson, editorDialog]
+    [selectedLesson, selectedRemovedLessonIds, substitutionDraft, currentClass, schedule, rooms, classes, currentClassStudentCount, assignLesson, selectLesson, editorDialog]
   );
 
   const handleForceAssign = useCallback(
@@ -531,12 +507,15 @@ export function EditorPage() {
     const currentLessonData = contextMenu.lessonIndex === null
       ? undefined
       : lessons[contextMenu.lessonIndex];
+    if (contextMenu.lessonIndex !== null && !currentLessonData) return;
 
     editorDialog.openReplacement({
       day,
       lessonNum,
       lessonIndex: contextMenu.lessonIndex,
       currentLesson: currentLessonData ? {
+        id: currentLessonData.id,
+        requirementId: currentLessonData.requirementId,
         subject: currentLessonData.subject,
         teacher: currentLessonData.teacher,
         teacher2: currentLessonData.teacher2,
@@ -574,12 +553,20 @@ export function EditorPage() {
     if (!lesson) return;
 
     const mergedReqs = mergeWithTemporaryLessons(requirements, temporaryLessons);
-    const req = findRequirementForScheduledLesson(mergedReqs, lesson, cellClass);
-    if (!req) return;
+    const req = findRequirementForScheduledLesson(mergedReqs, lesson, cellClass) ?? {
+      id: lesson.requirementId,
+      type: lesson.group ? 'group' as const : 'class' as const,
+      classOrGroup: lesson.group ?? cellClass,
+      className: cellClass,
+      subject: lesson.subject,
+      teacher: lesson.teacher,
+      teacher2: lesson.teacher2,
+      countPerWeek: 1,
+    };
 
     setCopiedLesson({
       requirement: req,
-      room: lesson.room,
+      lesson,
       sourceRef: {
         className: cellClass,
         day,
@@ -598,20 +585,12 @@ export function EditorPage() {
     const lesson = lessons[contextMenu.lessonIndex];
     if (!lesson) return;
 
-    const mergedReqs = mergeWithTemporaryLessons(requirements, temporaryLessons);
-    const req = findRequirementForScheduledLesson(mergedReqs, lesson, cellClass);
-    if (!req) return;
-
     setMovingLesson({
       sourceRef: { className: cellClass, day, lessonNum, lessonIndex: contextMenu.lessonIndex },
-      requirement: req,
-      room: lesson.room,
-      teacher: lesson.teacher,
-      originalTeacher: lesson.originalTeacher,
-      isSubstitution: lesson.isSubstitution,
+      lesson,
     });
     closeContextMenu();
-  }, [contextMenu, schedule, requirements, temporaryLessons, setMovingLesson, closeContextMenu]);
+  }, [contextMenu, schedule, setMovingLesson, closeContextMenu]);
 
   // Handle room selection for change room
   const handleChangeRoomSelect = useCallback(
@@ -634,27 +613,18 @@ export function EditorPage() {
     (room: Room) => {
       if (!movingLesson || !moveRoomDialogData || !currentClass) return;
 
-      // Remove from source
-      const removedLessonId = removeLesson(movingLesson.sourceRef);
-
-      // Assign at target with new room, preserving substitution metadata
-      const lesson = createScheduledLesson(movingLesson.requirement, room.shortName, {
-        originalTeacher: movingLesson.originalTeacher,
-        isSubstitution: movingLesson.isSubstitution,
+      const success = moveLesson({
+        source: { ...movingLesson.sourceRef, expectedLessonId: movingLesson.lesson.id },
+        target: { className: currentClass, day: moveRoomDialogData.day, lessonNum: moveRoomDialogData.lessonNum },
+        room: room.shortName,
         forceOverride: moveRoomDialogData.forceOverride,
       });
-      assignLesson({
-        className: currentClass,
-        day: moveRoomDialogData.day,
-        lessonNum: moveRoomDialogData.lessonNum,
-        lesson,
-        removedLessonIds: removedLessonId ? [removedLessonId] : undefined,
-      });
+      if (!success) showToast('Исходное занятие изменилось. Выберите его снова.', 'warning');
 
       editorDialog.close();
       cancelInteraction();
     },
-    [movingLesson, moveRoomDialogData, currentClass, removeLesson, assignLesson, editorDialog, cancelInteraction]
+    [movingLesson, moveRoomDialogData, currentClass, moveLesson, editorDialog, cancelInteraction, showToast]
   );
 
   // Handle replacement selection - removes old lesson, opens room picker for new
@@ -670,61 +640,28 @@ export function EditorPage() {
     [replacementDialogData, currentClass, selectLesson, editorDialog]
   );
 
-  // Handle substitute teacher selection from replacement panel
-  const handleSubstituteSelect = useCallback(
-    (teacher: Teacher) => {
+  const startSubstitution = useCallback(
+    (teacher: Teacher, isUnionSubstitution: boolean) => {
       if (!replacementDialogData || !currentClass) return;
-
-      // Remember this is a substitution
-      substitutionRef.current = {
-        originalTeacher: replacementDialogData.currentLesson?.teacher ?? '',
-      };
-
-      // Create synthetic requirement for the substitute teacher
+      const current = replacementDialogData.currentLesson;
+      if (!current) return;
       const group = replacementDialogData.currentLesson?.group;
       const syntheticReq: LessonRequirement = {
-        id: `substitute-${teacher.name}`,
+        id: current.requirementId,
         type: group ? 'group' : 'class',
         classOrGroup: group ?? currentClass,
-        subject: replacementDialogData.currentLesson?.subject ?? '',
+        subject: current.subject,
         teacher: teacher.name,
         countPerWeek: 1,
         ...(group ? { className: currentClass } : {}),
       };
-
-      // Select and open room picker (same flow as handleReplacementSelect)
-      selectLesson(syntheticReq);
+      selectLesson(syntheticReq, undefined, { originalTeacher: current.teacher, isUnionSubstitution });
       editorDialog.openRoom(createReplacementRoomDialog(replacementDialogData, currentClass));
     },
     [replacementDialogData, currentClass, selectLesson, editorDialog]
   );
-
-  // Handle union (профсоюз) substitute teacher selection — same flow but marks isUnionSubstitution
-  const handleUnionSubstituteSelect = useCallback(
-    (teacher: Teacher) => {
-      if (!replacementDialogData || !currentClass) return;
-
-      substitutionRef.current = {
-        originalTeacher: replacementDialogData.currentLesson?.teacher ?? '',
-        isUnionSubstitution: true,
-      };
-
-      const group = replacementDialogData.currentLesson?.group;
-      const syntheticReq: LessonRequirement = {
-        id: `union-substitute-${teacher.name}`,
-        type: group ? 'group' : 'class',
-        classOrGroup: group ?? currentClass,
-        subject: replacementDialogData.currentLesson?.subject ?? '',
-        teacher: teacher.name,
-        countPerWeek: 1,
-        ...(group ? { className: currentClass } : {}),
-      };
-
-      selectLesson(syntheticReq);
-      editorDialog.openRoom(createReplacementRoomDialog(replacementDialogData, currentClass));
-    },
-    [replacementDialogData, currentClass, selectLesson, editorDialog]
-  );
+  const handleSubstituteSelect = useCallback((teacher: Teacher) => startSubstitution(teacher, false), [startSubstitution]);
+  const handleUnionSubstituteSelect = useCallback((teacher: Teacher) => startSubstitution(teacher, true), [startSubstitution]);
 
   // Handle partner select (Z35-4 / Z39-3): open AddTemporaryLessonModal with pre-filled teacher + subject
   const handlePartnerSelect = useCallback((teacher: string, subject: string, partnerLessonIndex: number) => {
@@ -948,8 +885,8 @@ export function EditorPage() {
           onSelect={handleMoveRoomSelect}
           day={moveRoomDialogData.day}
           lessonNum={moveRoomDialogData.lessonNum}
-          preferredSubject={movingLesson.requirement.subject}
-          preferredRoom={teachers[movingLesson.teacher]?.defaultRoom}
+          preferredSubject={movingLesson.lesson.subject}
+          preferredRoom={teachers[movingLesson.lesson.teacher]?.defaultRoom}
           studentCount={currentClassStudentCount}
           targetClassName={currentClass ?? undefined}
           allowUnavailable={moveRoomDialogData.forceOverride}
