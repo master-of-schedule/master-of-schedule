@@ -5,8 +5,8 @@
   <h1>РШР — Редактор школьного расписания</h1>
   <p>Два инструмента для составления и ведения расписания в общеобразовательной школе</p>
 
-  ![Версия](https://img.shields.io/badge/версия-3.42.3-teal)
-  ![Версия РН](https://img.shields.io/badge/РН-1.21.0-teal)
+  ![Версия](https://img.shields.io/badge/версия-3.42.4-teal)
+  ![Версия РН](https://img.shields.io/badge/РН-1.21.1-teal)
   ![Лицензия](https://img.shields.io/badge/лицензия-MIT-blue)
   ![Платформа](https://img.shields.io/badge/платформа-web%20%7C%20macOS%20%7C%20Windows-lightgrey)
   ![Сборка](https://img.shields.io/github/actions/workflow/status/master-of-schedule/master-of-schedule/release.yml?label=сборка)
