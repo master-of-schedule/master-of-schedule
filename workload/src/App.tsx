@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from './store';
-import type { CurriculumPlan, RNTeacher, DeptGroup, Assignment, HomeroomAssignment } from './types';
+import { parseFullBackup } from './logic/fullBackup';
 import { ImportPage } from './pages/ImportPage';
 import { TeachersPage } from './pages/TeachersPage';
 import { DepartmentsPage } from './pages/DepartmentsPage';
@@ -206,24 +206,14 @@ export function App() {
     setDropdownOpen(false);
     try {
       const text = await file.text();
-      const raw = JSON.parse(text) as Record<string, unknown>;
-      if (raw.version !== 1 || !raw.curriculumPlan) {
-        notify('Неверный формат файла', 'error');
-        return;
-      }
+      const parsed = parseFullBackup(text);
       if (!confirm('Загрузить файл и заменить текущие данные в браузере?')) return;
-      loadFullState({
-        curriculumPlan: (raw.curriculumPlan as CurriculumPlan) ?? null,
-        teachers: (raw.teachers as RNTeacher[]) ?? [],
-        deptGroups: (raw.deptGroups as DeptGroup[]) ?? [],
-        assignments: (raw.assignments as Assignment[]) ?? [],
-        homeroomAssignments: (raw.homeroomAssignments as HomeroomAssignment[]) ?? [],
-      });
+      loadFullState(parsed);
       setIsDirty(false);
       isDirtyRef.current = false;
       notify('Файл загружен', 'success');
-    } catch {
-      notify('Ошибка при чтении файла', 'error');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Ошибка при чтении файла', 'error');
     }
   }
 

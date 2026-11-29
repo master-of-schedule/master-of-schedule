@@ -274,7 +274,7 @@ export function StartPage() {
     if (!transferPlan) return;
     setIsImporting(true);
     try {
-      await createBackup('Перенос списков и расписаний');
+      await createBackup('Перенос списков и расписаний', captureEditorBackup(useScheduleStore.getState()));
       await applySelectiveTransfer(transferPlan);
       await reloadData();
       await loadVersions();
@@ -355,7 +355,7 @@ export function StartPage() {
     setIsImporting(true);
     try {
       if (hasData) {
-        await createBackup('Загрузка Excel');
+        await createBackup('Загрузка Excel', captureEditorBackup(useScheduleStore.getState()));
       }
       await importFromExcel(file);
       await reloadData();
@@ -379,7 +379,7 @@ export function StartPage() {
     setIsImporting(true);
     try {
       if (hasData) {
-        await createBackup('Загрузка списков занятий');
+        await createBackup('Загрузка списков занятий', captureEditorBackup(useScheduleStore.getState()));
       }
       await importLessonListsFromExcel(file);
       await reloadData();

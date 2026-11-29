@@ -24,14 +24,21 @@ function identity(req: LessonRequirement): string {
   return [req.type, req.classOrGroup, req.className ?? '', req.subject, req.teacher, req.teacher2 ?? '', req.parallelGroup ?? '', req.compensationType ?? ''].join('\u001f');
 }
 
+/** Match a copied requirement only when its lineage and full lesson identity agree. */
+export function matchingRequirementInList(
+  original: LessonRequirement,
+  target: LessonRequirement[],
+): LessonRequirement | undefined {
+  const lineage = original.originRequirementId ?? original.id;
+  const matches = target.filter(candidate =>
+    (candidate.originRequirementId ?? candidate.id) === lineage && identity(candidate) === identity(original)
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** Remap copied template placements only when lineage and full identity agree. */
 export function remapScheduleForLessonList(schedule: Schedule, source: LessonRequirement[], target: LessonRequirement[]): Schedule {
   const sourceById = new Map(source.map(req => [req.id, req]));
-  const targetByOrigin = new Map<string, LessonRequirement[]>();
-  for (const req of target) {
-    const key = req.originRequirementId ?? req.id;
-    targetByOrigin.set(key, [...(targetByOrigin.get(key) ?? []), req]);
-  }
   const result = structuredClone(schedule);
   for (const classSchedule of Object.values(result)) {
     for (const daySchedule of Object.values(classSchedule)) {
@@ -41,9 +48,8 @@ export function remapScheduleForLessonList(schedule: Schedule, source: LessonReq
         for (const lesson of slot.lessons) {
           const original = sourceById.get(lesson.requirementId);
           if (!original) continue;
-          const candidates = (targetByOrigin.get(original.originRequirementId ?? original.id) ?? [])
-            .filter(candidate => identity(candidate) === identity(original));
-          if (candidates.length === 1) lesson.requirementId = candidates[0].id;
+          const match = matchingRequirementInList(original, target);
+          if (match) lesson.requirementId = match.id;
         }
       }
     }

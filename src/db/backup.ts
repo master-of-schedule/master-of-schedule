@@ -5,6 +5,7 @@
 
 import { db, type Backup } from './database';
 import { exportToJson } from './import-export';
+import type { Version } from '@/types';
 
 const MAX_BACKUPS = 3;
 
@@ -12,8 +13,8 @@ const MAX_BACKUPS = 3;
  * Create a backup of all current data before a destructive operation.
  * Automatically prunes old backups beyond MAX_BACKUPS.
  */
-export async function createBackup(reason: string): Promise<void> {
-  const data = await exportToJson();
+export async function createBackup(reason: string, activeVersion?: Version): Promise<void> {
+  const data = await exportToJson(activeVersion);
 
   await db.backups.add({
     createdAt: new Date(),

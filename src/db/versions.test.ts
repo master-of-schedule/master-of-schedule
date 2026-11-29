@@ -36,6 +36,62 @@ describe('saveVersionSnapshot', () => {
 });
 
 describe('duplicateVersion', () => {
+  it('clears weekly-only state when copying a week to technical and back on another list', async () => {
+    const oldRequirement = { id: 'autumn-req', lessonListId: 'autumn', type: 'class' as const,
+      classOrGroup: '5а', subject: 'Математика', teacher: 'Учитель А', countPerWeek: 2 };
+    const newRequirement = { ...oldRequirement, id: 'spring-req', lessonListId: 'spring', originRequirementId: 'autumn-req' };
+    const lesson = { id: 'lesson-1', requirementId: oldRequirement.id, subject: 'Математика', teacher: 'Учитель А', room: '101' };
+    const source = { id: 'autumn-week', name: 'Осенняя неделя', type: 'weekly' as const,
+      lessonListId: 'autumn', createdAt: new Date('2026-11-23'), mondayDate: new Date('2026-11-23'),
+      baseTemplateId: 'autumn-template', schedule: { '5а': { Пн: { 1: { lessons: [lesson] } } } },
+      substitutions: [{ id: 'sub-1', originalTeacher: 'Учитель А', replacingTeacher: 'Учитель Б',
+        date: new Date('2026-11-23'), day: 'Пн' as const, lessonNum: 1 as const,
+        classOrGroup: '5а', subject: 'Математика' }], temporaryLessons: [], removedLessons: [{ id: 'removed-1', reason: 'withdrawn' as const,
+        className: '5а', requirement: oldRequirement, lesson: { ...lesson, id: 'lesson-2' } }],
+      sickLeaves: [{ teacher: 'Учитель А', day: 'Пн' as const }],
+    };
+    mockDb.versions.get.mockResolvedValueOnce(source);
+    mockDb.versions.add.mockResolvedValue('copy-id');
+    mockDb.lessonRequirements.toArray.mockResolvedValue([oldRequirement, newRequirement]);
+
+    const technical = await duplicateVersion(source.id, 'Весеннее техническое', 'technical',
+      undefined, undefined, undefined, 'spring');
+    expect(technical.schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe('spring-req');
+    expect(technical.removedLessons).toEqual([]);
+    expect(technical.substitutions).toEqual([]);
+    expect(technical.sickLeaves).toEqual([]);
+    expect(technical.baseTemplateId).toBeUndefined();
+    expect(technical.mondayDate).toBeUndefined();
+
+    mockDb.versions.get.mockResolvedValueOnce(technical);
+    const newWeek = await duplicateVersion(technical.id, 'Весенняя неделя', 'weekly', new Date('2027-01-11'));
+    expect(newWeek.lessonListId).toBe('spring');
+    expect(newWeek.removedLessons).toEqual([]);
+    expect(newWeek.schedule['5а'].Пн?.[1]?.lessons[0].requirementId).toBe('spring-req');
+  });
+
+  it('remaps matching weekly removal snapshots and discards unmatched ones across lists', async () => {
+    const oldReq = { id: 'old', lessonListId: 'autumn', type: 'class' as const,
+      classOrGroup: '5а', subject: 'Математика', teacher: 'Учитель А', countPerWeek: 2 };
+    const retiredReq = { ...oldReq, id: 'retired', subject: 'Физика' };
+    const newReq = { ...oldReq, id: 'new', lessonListId: 'spring', originRequirementId: 'old' };
+    const snapshot = (req: typeof oldReq) => ({ id: `removed-${req.id}`, reason: 'withdrawn' as const,
+      className: '5а', requirement: req, lesson: { id: `lesson-${req.id}`, requirementId: req.id,
+        subject: req.subject, teacher: req.teacher, room: '101' } });
+    mockDb.versions.get.mockResolvedValue({ id: 'week', name: 'Неделя', type: 'weekly',
+      lessonListId: 'autumn', createdAt: new Date(), schedule: {}, substitutions: [],
+      removedLessons: [snapshot(oldReq), snapshot(retiredReq)], sickLeaves: [] });
+    mockDb.versions.add.mockResolvedValue('copy-id');
+    mockDb.lessonRequirements.toArray.mockResolvedValue([oldReq, retiredReq, newReq]);
+
+    const copy = await duplicateVersion('week', 'Другая неделя', 'weekly', new Date('2027-01-11'),
+      undefined, undefined, 'spring');
+    expect(copy.removedLessons).toEqual([expect.objectContaining({
+      requirement: expect.objectContaining({ id: 'new', lessonListId: 'spring' }),
+      lesson: expect.objectContaining({ requirementId: 'new' }),
+    })]);
+  });
+
   it('copies a technical schedule to another lesson list and remaps matching lessons', async () => {
     const source = {
       id: 'technical-autumn', name: 'Осеннее техническое', type: 'technical' as const,

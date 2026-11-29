@@ -8,7 +8,7 @@ import type { Version, VersionType, VersionListItem, Schedule, Substitution, Les
 import { generateId } from '@/utils/generateId';
 import { forEachSlot } from '@/logic/traversal';
 import { migrateLegacyLessonStatuses } from '@/logic/weeklyLessonState';
-import { AUTUMN_LESSON_LIST_ID, requirementsForList, remapScheduleForLessonList } from '@/logic/lessonLists';
+import { AUTUMN_LESSON_LIST_ID, requirementsForList, remapScheduleForLessonList, matchingRequirementInList } from '@/logic/lessonLists';
 
 /**
  * Create a new version
@@ -264,41 +264,47 @@ export async function duplicateVersion(
     throw new Error(`Version not found: ${sourceId}`);
   }
 
-  // When creating a weekly from a template, save the template ID for diff highlighting
-  const templateId = newType === 'weekly' && source.type === 'template'
-    ? sourceId
-    : baseTemplateId;
+  const targetType = newType ?? source.type;
   const allRequirements = await db.lessonRequirements.toArray();
   const sourceListId = source.lessonListId ?? AUTUMN_LESSON_LIST_ID;
   const destinationListId = targetLessonListId ?? sourceListId;
   const requirements = requirementsForList(allRequirements, sourceListId);
-  const removedLessons = migrateLegacyLessonStatuses(
-    requirements,
-    source.temporaryLessons ?? [],
-    source.removedLessons ?? [],
-    source.lessonStatuses,
-    generateId,
-  );
+  const targetRequirements = requirementsForList(allRequirements, destinationListId);
+  const removedLessons = targetType === 'weekly' ? migrateLegacyLessonStatuses(
+    requirements, source.temporaryLessons ?? [], source.removedLessons ?? [], source.lessonStatuses, generateId,
+  ).flatMap(item => {
+    if (destinationListId === sourceListId) return [{ ...item, requirement: { ...item.requirement }, lesson: { ...item.lesson } }];
+    const sourceRequirement = requirements.find(req => req.id === item.requirement.id);
+    if (!sourceRequirement) {
+      // Version-local temporary lessons are independent of the named list.
+      return source.temporaryLessons?.some(req => req.id === item.requirement.id)
+        ? [{ ...item, requirement: { ...item.requirement }, lesson: { ...item.lesson } }]
+        : [];
+    }
+    const match = matchingRequirementInList(sourceRequirement, targetRequirements);
+    return match ? [{ ...item, requirement: { ...match }, lesson: { ...item.lesson, requirementId: match.id } }] : [];
+  }) : [];
+  const templateId = targetType === 'weekly' && destinationListId === sourceListId
+    ? source.type === 'template' ? sourceId : baseTemplateId ?? source.baseTemplateId
+    : undefined;
 
   return createVersion({
     name: newName,
-    type: newType ?? source.type,
+    type: targetType,
     schedule: destinationListId === sourceListId
       ? JSON.parse(JSON.stringify(source.schedule))
-      : remapScheduleForLessonList(source.schedule, requirements, requirementsForList(allRequirements, destinationListId)),
-    substitutions: source.substitutions.map(s => ({ ...s })),
+      : remapScheduleForLessonList(source.schedule, requirements, targetRequirements),
+    substitutions: targetType === 'weekly' && destinationListId === sourceListId &&
+      (!mondayDate || mondayDate.getTime() === source.mondayDate?.getTime())
+      ? source.substitutions.map(s => ({ ...s })) : [],
     temporaryLessons: source.temporaryLessons?.map(l => ({ ...l })),
-    removedLessons: removedLessons.map(item => ({
-      ...item,
-      requirement: { ...item.requirement },
-      lesson: { ...item.lesson },
-    })),
-    sickLeaves: source.sickLeaves?.map(item => ({ ...item })),
+    removedLessons,
+    sickLeaves: targetType === 'weekly' ? source.sickLeaves?.map(item => ({ ...item })) : [],
     acknowledgedConflictKeys: source.acknowledgedConflictKeys?.slice(),
     comment: source.comment,
-    mondayDate: newType === 'weekly' ? mondayDate : source.mondayDate,
+    mondayDate: targetType === 'weekly' ? mondayDate ?? source.mondayDate : undefined,
     baseTemplateId: templateId,
-    daysPerWeek: newType === 'weekly' ? daysPerWeek : source.daysPerWeek,
+    daysPerWeek: targetType === 'weekly' ? daysPerWeek ?? source.daysPerWeek : source.type === 'weekly' ? undefined : source.daysPerWeek,
     lessonListId: destinationListId,
   });
 }
