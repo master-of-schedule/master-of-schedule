@@ -19,13 +19,14 @@ const requirement: LessonRequirement = {
 
 const copiedLesson = {
   requirement,
-  room: 'К301',
+  lesson: { id: 'lesson-1', requirementId: requirement.id, subject: requirement.subject,
+    teacher: requirement.teacher, room: 'К301' },
   sourceRef: { ...cellRef, lessonIndex: 0 },
 };
 
 const movingLesson = {
-  ...copiedLesson,
-  teacher: requirement.teacher,
+  sourceRef: copiedLesson.sourceRef,
+  lesson: copiedLesson.lesson,
 };
 
 function resetStore() {
@@ -86,8 +87,7 @@ describe('uiStore editor interaction', () => {
   it('stores substitution metadata in move mode', () => {
     const lesson = {
       ...movingLesson,
-      originalTeacher: 'Учитель 2',
-      isSubstitution: true,
+      lesson: { ...movingLesson.lesson, originalTeacher: 'Учитель 2', isSubstitution: true },
     };
 
     useUIStore.getState().setMovingLesson(lesson);
@@ -129,6 +129,14 @@ describe('uiStore editor interaction', () => {
       lesson: requirement,
       removedLessonIds: ['removed-1'],
     });
+  });
+
+  it('drops substitution metadata after cancellation before an ordinary assignment', () => {
+    const store = useUIStore.getState();
+    store.selectLesson(requirement, undefined, { originalTeacher: 'Учитель 2', isUnionSubstitution: true });
+    store.cancelInteraction();
+    store.selectLesson(requirement);
+    expect(useUIStore.getState().interaction).toEqual({ type: 'assigning', lesson: requirement });
   });
 
   it('clearAllSelection cancels interaction and clears cells', () => {

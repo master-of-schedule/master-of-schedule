@@ -14,6 +14,7 @@ import type {
   Version,
 } from '@/types';
 import { parseExportData } from '@/db/import-export';
+import { db } from '@/db/database';
 import {
   getAllTeachers,
   getAllRooms,
@@ -372,19 +373,13 @@ export const useDataStore = create<DataState>((set, get) => ({
     const oldTeacher = Object.values(get().teachers).find(t => t.id === id);
     const nameChanged = data.name !== undefined && oldTeacher && data.name !== oldTeacher.name;
 
-    await dbUpdateTeacher(id, data);
-
     if (nameChanged && oldTeacher) {
       const oldName = oldTeacher.name;
       const newName = data.name as string;
-      try {
+      await db.transaction('rw', [db.teachers, db.lessonRequirements, db.versions], async () => {
+        await dbUpdateTeacher(id, data);
         await cascadeTeacherRename(oldName, newName);
-      } catch (e) {
-        // Cascade failed — revert the teacher record to avoid a split-brain state
-        // where the teacher entity has the new name but lesson slots still reference the old.
-        await dbUpdateTeacher(id, { name: oldName });
-        throw e;
-      }
+      });
 
       // Update in-memory lessonRequirements
       set((state) => {
@@ -403,6 +398,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         };
       });
     } else {
+      await dbUpdateTeacher(id, data);
       // Regular (non-name) update
       set((state) => {
         const newTeachers = { ...state.teachers };
@@ -456,12 +452,13 @@ export const useDataStore = create<DataState>((set, get) => ({
     const shortNameChanged =
       data.shortName !== undefined && oldRoom && data.shortName !== oldRoom.shortName;
 
-    await dbUpdateRoom(id, data);
-
     if (shortNameChanged && oldRoom) {
       const oldShortName = oldRoom.shortName;
       const newShortName = data.shortName as string;
-      await cascadeRoomRename(oldShortName, newShortName);
+      await db.transaction('rw', [db.rooms, db.teachers, db.versions], async () => {
+        await dbUpdateRoom(id, data);
+        await cascadeRoomRename(oldShortName, newShortName);
+      });
 
       // Update in-memory teachers map (defaultRoom field)
       set((state) => {
@@ -480,6 +477,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         return { rooms: newRooms, teachers: newTeachers };
       });
     } else {
+      await dbUpdateRoom(id, data);
       set((state) => {
         const newRooms = { ...state.rooms };
         for (const [shortName, room] of Object.entries(newRooms)) {
@@ -530,12 +528,13 @@ export const useDataStore = create<DataState>((set, get) => ({
     const oldClass = get().classes.find(c => c.id === id);
     const nameChanged = data.name !== undefined && oldClass && data.name !== oldClass.name;
 
-    await dbUpdateClass(id, data);
-
     if (nameChanged && oldClass) {
       const oldName = oldClass.name;
       const newName = data.name as string;
-      await cascadeClassRename(oldName, newName);
+      await db.transaction('rw', [db.classes, db.groups, db.lessonRequirements, db.versions], async () => {
+        await dbUpdateClass(id, data);
+        await cascadeClassRename(oldName, newName);
+      });
 
       // Update in-memory lessonRequirements, groups, classes
       set((state) => ({
@@ -551,6 +550,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         }),
       }));
     } else {
+      await dbUpdateClass(id, data);
       set((state) => ({
         classes: state.classes.map((cls) =>
           cls.id === id ? { ...cls, ...data } : cls
@@ -586,7 +586,6 @@ export const useDataStore = create<DataState>((set, get) => ({
       if (conflict) throw new Error('DUPLICATE_NAME');
     }
 
-    await dbUpdateGroup(id, data);
     const state = get();
     const existing = state.groups.find(g => g.id === id);
 
@@ -597,24 +596,21 @@ export const useDataStore = create<DataState>((set, get) => ({
       const oldIndex = existing.index;
       const newIndex = data.index ?? existing.index; // index may or may not change
 
-      // Cascade into version blobs (schedule group index + substitutions)
-      await cascadeGroupRenameInVersions(oldName, newName, existing.className, oldIndex, newIndex);
-
-      // Update LessonRequirements in DB
       const affectedReqs = state.lessonRequirements.filter(
         r => r.classOrGroup === oldName || r.parallelGroup === oldName
       );
-      for (const req of affectedReqs) {
-        const updates: Partial<LessonRequirement> = {};
-        if (req.classOrGroup === oldName) updates.classOrGroup = newName;
-        if (req.parallelGroup === oldName) updates.parallelGroup = newName;
-        await updateLessonRequirement(req.id, updates);
-      }
-      // Rename parallelGroup references in sibling groups
       const siblingGroups = state.groups.filter(g => g.parallelGroup === oldName);
-      for (const sg of siblingGroups) {
-        await dbUpdateGroup(sg.id, { parallelGroup: newName });
-      }
+      await db.transaction('rw', [db.groups, db.lessonRequirements, db.versions], async () => {
+        await dbUpdateGroup(id, data);
+        await cascadeGroupRenameInVersions(oldName, newName, existing.className, oldIndex, newIndex);
+        for (const req of affectedReqs) {
+          const updates: Partial<LessonRequirement> = {};
+          if (req.classOrGroup === oldName) updates.classOrGroup = newName;
+          if (req.parallelGroup === oldName) updates.parallelGroup = newName;
+          await updateLessonRequirement(req.id, updates);
+        }
+        for (const sg of siblingGroups) await dbUpdateGroup(sg.id, { parallelGroup: newName });
+      });
       set((state) => ({
         groups: state.groups.map(g => {
           if (g.id === id) return { ...g, ...data };
@@ -629,6 +625,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         }),
       }));
     } else {
+      await dbUpdateGroup(id, data);
       set((state) => ({
         groups: state.groups.map(g => g.id === id ? { ...g, ...data } : g),
       }));
@@ -695,25 +692,19 @@ export const useDataStore = create<DataState>((set, get) => ({
     const trimmed = newName.trim();
     if (!trimmed || trimmed === oldName) return;
 
-    // Update teachers' subjects[] in DB + in-memory
     const allTeachers = Object.values(get().teachers);
-    for (const teacher of allTeachers) {
-      if (teacher.subjects.includes(oldName)) {
-        const updatedSubjects = teacher.subjects.map(s => s === oldName ? trimmed : s);
-        await dbUpdateTeacher(teacher.id, { subjects: updatedSubjects });
-      }
-    }
-
-    // Cascade to lessonRequirements + version blobs
-    await cascadeSubjectRename(oldName, trimmed);
-
-    // Also rename in customSubjects if present
     const currentCustom = get().customSubjects;
-    if (currentCustom.includes(oldName)) {
-      const updatedCustom = currentCustom.map(s => s === oldName ? trimmed : s);
-      await updateSettings({ customSubjects: updatedCustom });
-      set({ customSubjects: updatedCustom });
-    }
+    const updatedCustom = currentCustom.map(s => s === oldName ? trimmed : s);
+    await db.transaction('rw', [db.teachers, db.lessonRequirements, db.versions, db.settings], async () => {
+      for (const teacher of allTeachers) {
+        if (teacher.subjects.includes(oldName)) {
+          await dbUpdateTeacher(teacher.id, { subjects: teacher.subjects.map(s => s === oldName ? trimmed : s) });
+        }
+      }
+      await cascadeSubjectRename(oldName, trimmed);
+      if (currentCustom.includes(oldName)) await updateSettings({ customSubjects: updatedCustom });
+    });
+    if (currentCustom.includes(oldName)) set({ customSubjects: updatedCustom });
 
     // Update in-memory state atomically
     set((state) => ({

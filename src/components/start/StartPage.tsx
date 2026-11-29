@@ -20,7 +20,8 @@ import {
 } from '@/db/import-export';
 import { previewSelectiveTransfer, applySelectiveTransfer, type SelectiveTransferPlan } from '@/db/selectiveImport';
 import { createBackup } from '@/db/backup';
-import { getVersionsByType, getVersion, deleteVersion, setActiveTemplate, getActiveTemplate, updateVersionSchedule, updateVersionMetadata } from '@/db';
+import { getVersionsByType, getVersion, deleteVersion, setActiveTemplate, getActiveTemplate } from '@/db';
+import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { ImportConfirmModal } from '@/components/common/ImportConfirmModal';
@@ -36,6 +37,7 @@ import { useJsonImportModal } from '@/hooks/useJsonImportModal';
 import { formatTimetableJsonFilename, formatWeekShort } from '@/utils/dateFormat';
 import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
+import { captureEditorBackup } from '@/logic/editorBackup';
 import styles from './StartPage.module.css';
 import type { Schedule } from '@/types';
 
@@ -156,13 +158,6 @@ export function StartPage() {
     jsonIsDirty,
     versionId,
     versionName,
-    schedule,
-    temporaryLessons,
-    lessonStatuses,
-    removedLessons,
-    sickLeaves,
-    acknowledgedConflictKeys,
-    markSaved,
     markJsonSaved,
   } = useScheduleStore(useShallow((s) => ({
     newSchedule: s.newSchedule,
@@ -171,13 +166,6 @@ export function StartPage() {
     jsonIsDirty: s.jsonIsDirty,
     versionId: s.versionId,
     versionName: s.versionName,
-    schedule: s.schedule,
-    temporaryLessons: s.temporaryLessons,
-    lessonStatuses: s.lessonStatuses,
-    removedLessons: s.removedLessons,
-    sickLeaves: s.sickLeaves,
-    acknowledgedConflictKeys: s.acknowledgedConflictKeys,
-    markSaved: s.markSaved,
     markJsonSaved: s.markJsonSaved,
   })));
 
@@ -286,7 +274,7 @@ export function StartPage() {
     if (!transferPlan) return;
     setIsImporting(true);
     try {
-      await createBackup('Перенос списков и расписаний');
+      await createBackup('Перенос списков и расписаний', captureEditorBackup(useScheduleStore.getState()));
       await applySelectiveTransfer(transferPlan);
       await reloadData();
       await loadVersions();
@@ -345,14 +333,8 @@ export function StartPage() {
 
     setIsSavingBeforeLoad(true);
     try {
-      await updateVersionSchedule(
-        versionId, schedule, undefined, temporaryLessons, lessonStatuses,
-        acknowledgedConflictKeys, removedLessons, sickLeaves
-      );
-      await updateVersionMetadata(versionId, { name: versionName });
-      markSaved(versionId, versionName);
-
-      await handleProceedWithoutSaving();
+      const result = await saveCurrentVersion();
+      if (result.savedCurrentRevision) await handleProceedWithoutSaving();
     } catch (err) {
       console.error('Failed to save before loading:', err);
       alert('Ошибка сохранения');
@@ -361,14 +343,6 @@ export function StartPage() {
     }
   }, [
     versionId,
-    schedule,
-    temporaryLessons,
-    lessonStatuses,
-    removedLessons,
-    sickLeaves,
-    acknowledgedConflictKeys,
-    versionName,
-    markSaved,
     handleProceedWithoutSaving,
   ]);
 
@@ -381,7 +355,7 @@ export function StartPage() {
     setIsImporting(true);
     try {
       if (hasData) {
-        await createBackup('Загрузка Excel');
+        await createBackup('Загрузка Excel', captureEditorBackup(useScheduleStore.getState()));
       }
       await importFromExcel(file);
       await reloadData();
@@ -405,7 +379,7 @@ export function StartPage() {
     setIsImporting(true);
     try {
       if (hasData) {
-        await createBackup('Загрузка списков занятий');
+        await createBackup('Загрузка списков занятий', captureEditorBackup(useScheduleStore.getState()));
       }
       await importLessonListsFromExcel(file);
       await reloadData();
@@ -423,10 +397,11 @@ export function StartPage() {
   // Handle JSON export
   const handleExportJson = useCallback(async () => {
     try {
-      const json = await exportToJson();
+      const snapshot = useScheduleStore.getState();
+      const json = await exportToJson(captureEditorBackup(snapshot));
       const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
       if (result === 'cancelled') return;
-      markJsonSaved();
+      if (result === 'saved') markJsonSaved(snapshot.revision);
       showToast(
         result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
         result === 'saved' ? 'success' : 'info'

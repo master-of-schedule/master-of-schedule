@@ -8,7 +8,9 @@ import {
   parseExcelWorkbook,
   mergeLessonImportData,
   parseExportData,
+  restoreVersionDates,
   importFromJson,
+  prepareExportVersions,
   getExportSummary,
   CURRENT_SCHEMA_VERSION,
   type ExportData,
@@ -623,6 +625,30 @@ describe('mergeLessonImportData', () => {
 });
 
 describe('parseExportData', () => {
+  it.each([
+    ['занятие без списка уроков', { scheduleVersions: [{ id: 'v1', lessonListId: 'lesson-list-autumn', name: 'Шаблон', type: 'template', createdAt: '2026-11-29T00:00:00Z', schedule: { '5а': { Пн: { 1: {} } } }, substitutions: [] }] }, 'Расписание'],
+    ['отсутствующее расписание', { scheduleVersions: [{ id: 'v1', lessonListId: 'lesson-list-autumn', name: 'Шаблон', type: 'template', createdAt: '2026-11-29T00:00:00Z', substitutions: [] }] }, 'Расписание'],
+    ['неверный урок', { scheduleVersions: [{ id: 'v1', lessonListId: 'lesson-list-autumn', name: 'Шаблон', type: 'template', createdAt: '2026-11-29T00:00:00Z', schedule: { '5а': { Пн: { 1: { lessons: [{ subject: 'Математика' }] } } } }, substitutions: [] }] }, 'Расписание'],
+    ['неверный учитель', { teachers: [{ id: 't1', name: 'Учитель А', subjects: 'Математика', bans: {} }] }, 'Учителя'],
+    ['повторный ID занятия', { lessonRequirements: Array(2).fill({ id: 'r1', lessonListId: 'lesson-list-autumn', type: 'class', classOrGroup: '5а', subject: 'Математика', teacher: 'Учитель А', countPerWeek: 1 }) }, 'Занятия'],
+  ])('rejects %s before import', (_scenario, overrides, section) => {
+    expect(() => parseExportData(JSON.stringify(createExportData(overrides as Partial<ExportData>)))).toThrow(section);
+  });
+
+  it('restores substitution dates after JSON import', () => {
+    const version = {
+      id: 'v1', lessonListId: 'lesson-list-autumn', name: 'Неделя', type: 'weekly' as const,
+      createdAt: new Date('2026-11-29'), schedule: {}, substitutions: [{
+        id: 's1', originalTeacher: 'Учитель А', replacingTeacher: 'Учитель Б', date: new Date('2026-11-30'),
+        day: 'Пн' as const, lessonNum: 1 as const, classOrGroup: '5а', subject: 'Математика',
+      }],
+    };
+    const parsed = parseExportData(JSON.stringify(createExportData({ scheduleVersions: [version] })));
+    const restored = restoreVersionDates(parsed.scheduleVersions[0]);
+    expect(restored.createdAt).toBeInstanceOf(Date);
+    expect(restored.substitutions[0].date).toBeInstanceOf(Date);
+    expect(restored.substitutions[0].date.toISOString()).toBe('2026-11-30T00:00:00.000Z');
+  });
   it('should parse valid export data', () => {
     const data = createExportData({
       teachers: [{ id: '1', name: 'Иванова Т.С.', bans: {}, subjects: [] }],
@@ -831,6 +857,32 @@ describe('parseExportData', () => {
     expect(result.scheduleVersions[0].lessonStatuses).toBeUndefined();
     expect(result.scheduleVersions[0].removedLessons).toHaveLength(2);
     expect(result.scheduleVersions[0].removedLessons?.every(item => item.reason === 'completed')).toBe(true);
+  });
+});
+
+describe('prepareExportVersions', () => {
+  it('exports unsaved edits over the persisted version without changing the source', () => {
+    const persisted = {
+      id: 'backup-existing', name: 'Осенний шаблон', type: 'template' as const,
+      lessonListId: 'lesson-list-autumn', createdAt: new Date('2026-09-01'),
+      schedule: {}, substitutions: [], isActiveTemplate: true,
+    };
+    const edited = { ...persisted, name: 'Весенний шаблон', schedule: {
+      '5а': { 'Пн': { 1: { lessons: [{ id: 'l1', requirementId: 'r1', subject: 'Математика', teacher: 'Учитель А', room: '101' }] } } },
+    } };
+    const [version] = prepareExportVersions([persisted], [], edited);
+    expect(version.name).toBe('Весенний шаблон');
+    expect(version.schedule['5а']?.['Пн']?.[1]?.lessons[0]?.subject).toBe('Математика');
+    expect(version.isActiveTemplate).toBe(true);
+    expect(persisted.schedule).toEqual({});
+  });
+
+  it('includes an unsaved new version', () => {
+    const newVersion = {
+      id: 'backup-new', name: 'Новый шаблон', type: 'template' as const,
+      lessonListId: 'lesson-list-autumn', createdAt: new Date(), schedule: {}, substitutions: [],
+    };
+    expect(prepareExportVersions([], [], newVersion)).toContainEqual(expect.objectContaining({ id: 'backup-new' }));
   });
 });
 

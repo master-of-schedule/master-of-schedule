@@ -13,6 +13,7 @@ import type { LessonRequirement } from './schedule';
 export type HistoryActionType =
   | 'assign'
   | 'remove'
+  | 'move'
   | 'temporary_remove'
   | 'complete'
   | 'clear_complete'
@@ -69,6 +70,8 @@ export function describeAction(
       return `Добавлено: ${details.subject} ${details.className} ${details.day}-${details.lessonNum}`;
     case 'remove':
       return `Удалено: ${details.subject} ${details.className} ${details.day}-${details.lessonNum}`;
+    case 'move':
+      return `Перемещено: ${details.subject} ${details.className} ${details.day}-${details.lessonNum}`;
     case 'temporary_remove':
       return `Временно удалено: ${details.subject} ${details.className} ${details.day}-${details.lessonNum}`;
     case 'complete':

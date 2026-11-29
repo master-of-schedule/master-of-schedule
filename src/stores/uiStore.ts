@@ -20,6 +20,7 @@ import {
   type CopiedLessonData,
   type EditorInteraction,
   type MovingLessonData,
+  type SubstitutionDraft,
 } from '@/logic/editorFlow';
 
 interface UIState {
@@ -78,7 +79,7 @@ interface UIState {
 
   // Actions - Selection
   /** Select a lesson from the unscheduled panel, replacing any copy or move interaction. */
-  selectLesson: (lesson: LessonRequirement | null, removedLessonIds?: string[]) => void;
+  selectLesson: (lesson: LessonRequirement | null, removedLessonIds?: string[], substitution?: SubstitutionDraft) => void;
   selectCell: (cellRef: CellRef) => void;
   selectContextCell: (cellRef: CellRef) => void;
   toggleCellSelection: (cellRef: CellRef) => void;
@@ -180,10 +181,10 @@ export const useUIStore = create<UIState>((set) => ({
   }),
 
   // Selection
-  selectLesson: (lesson, removedLessonIds) => set((state) => ({
+  selectLesson: (lesson, removedLessonIds, substitution) => set((state) => ({
     interaction: reduceEditorInteraction(
       state.interaction,
-      lesson ? { type: 'SELECT_LESSON', lesson, removedLessonIds } : { type: 'CANCEL' }
+      lesson ? { type: 'SELECT_LESSON', lesson, removedLessonIds, substitution } : { type: 'CANCEL' }
     ),
     selectedCells: [],
   })),

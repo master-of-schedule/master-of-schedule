@@ -18,6 +18,7 @@ export {
   findVersionsUsingSubject,
   updateVersionSchedule,
   updateVersionMetadata,
+  saveVersionSnapshot,
   deleteVersion,
   setActiveTemplate,
   getActiveTemplate,

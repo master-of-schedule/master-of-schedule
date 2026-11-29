@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUIStore, useDataStore, useScheduleStore } from '@/stores';
-import { createVersion, updateVersionSchedule, updateVersionMetadata } from '@/db';
+import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
 import { AppHeader } from '@/components/common/AppHeader';
 import { StartPage } from '@/components/start/StartPage';
 import { EditorPage } from '@/components/editor/EditorPage';
@@ -18,6 +18,7 @@ import { Button } from '@/components/common/Button';
 import { useToast } from '@/components/common/toastContext';
 import { checkForUpdate } from '@/logic/updateCheck';
 import { openExternalUrl } from '@/logic/openExternalUrl';
+import { hasBackupRelevantDataChange } from '@/logic/backupTracking';
 import './styles/global.css';
 
 export function App() {
@@ -37,6 +38,10 @@ export function App() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => useDataStore.subscribe((current, previous) => {
+    if (hasBackupRelevantDataChange(previous, current)) useScheduleStore.getState().markBackupDirty();
+  }), []);
 
   const checkRshrUpdate = useCallback(async (force = false) => {
     const result = await checkForUpdate({
@@ -119,30 +124,10 @@ export function App() {
   const handleSaveAndClose = async () => {
     setIsSavingClose(true);
     try {
-      const s = useScheduleStore.getState();
-      const name = s.versionName || `Расписание ${new Date().toLocaleDateString('ru-RU')}`;
-      if (s.versionId) {
-        await updateVersionSchedule(
-          s.versionId, s.schedule, undefined, s.temporaryLessons, s.lessonStatuses,
-          s.acknowledgedConflictKeys, s.removedLessons, s.sickLeaves
-        );
-        await updateVersionMetadata(s.versionId, { name });
-        s.markSaved(s.versionId, name);
-      } else {
-        const version = await createVersion({
-          name,
-          type: s.versionType,
-          lessonListId: s.lessonListId,
-          schedule: s.schedule,
-          temporaryLessons: s.temporaryLessons,
-          lessonStatuses: s.lessonStatuses,
-          removedLessons: s.removedLessons,
-          sickLeaves: s.sickLeaves,
-          acknowledgedConflictKeys: s.acknowledgedConflictKeys,
-          mondayDate: s.mondayDate ?? undefined,
-          daysPerWeek: s.versionDaysPerWeek ?? undefined,
-        });
-        s.markSaved(version.id, name);
+      const result = await saveCurrentVersion();
+      if (!result.savedCurrentRevision) {
+        setIsSavingClose(false);
+        return;
       }
     } catch (err) {
       console.error('Save error on close:', err);

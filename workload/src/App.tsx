@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from './store';
-import type { CurriculumPlan, RNTeacher, DeptGroup, Assignment, HomeroomAssignment } from './types';
+import { parseFullBackup } from './logic/fullBackup';
 import { ImportPage } from './pages/ImportPage';
 import { TeachersPage } from './pages/TeachersPage';
 import { DepartmentsPage } from './pages/DepartmentsPage';
@@ -12,6 +12,7 @@ import { useDownloadFolder, isFileSystemAccessSupported } from './hooks/useDownl
 import { useToast } from './hooks/useToast';
 import { ToastContainer } from './components/ToastContainer';
 import { checkForUpdate } from './logic/updateCheck';
+import { exitAfterConfirmedSave, type SaveResult } from './logic/saveExit';
 import styles from './App.module.css';
 
 const IS_TAURI = '__TAURI_INTERNALS__' in window;
@@ -150,43 +151,52 @@ export function App() {
     await writable.close();
   }
 
-  async function handleSave() {
-    if (IS_TAURI) {
-      const { save } = await import('@tauri-apps/plugin-dialog');
-      const path = await save({
-        defaultPath: buildFilename(),
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-      });
-      if (!path) return; // user cancelled
-      const { writeTextFile } = await import('@tauri-apps/plugin-fs');
-      const blob = buildBackupBlob();
-      await writeTextFile(path, await blob.text());
+  async function handleSave(): Promise<SaveResult> {
+    try {
+      if (IS_TAURI) {
+        const { save } = await import('@tauri-apps/plugin-dialog');
+        const path = await save({
+          defaultPath: buildFilename(),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+        if (!path) return 'cancelled';
+        const { writeTextFile } = await import('@tauri-apps/plugin-fs');
+        const blob = buildBackupBlob();
+        await writeTextFile(path, await blob.text());
+        setIsDirty(false);
+        isDirtyRef.current = false;
+        notify('Сохранено', 'success');
+        return 'saved';
+      }
+      if (!isFileSystemAccessSupported) {
+        fallbackDownload();
+        notify('Скачивание файла начато в браузере', 'info');
+        return 'download-started';
+      }
+      if (folderHandle) {
+        const verified = await ensurePermission(folderHandle);
+        if (verified) {
+          await writeToFolder(verified);
+        } else {
+          // Permission denied, fall back to picker
+          const newHandle = await pickFolder();
+          if (newHandle) await writeToFolder(newHandle);
+          else return 'cancelled';
+        }
+      } else {
+        // No folder stored yet — pick one
+        const newHandle = await pickFolder();
+        if (newHandle) await writeToFolder(newHandle);
+        else return 'cancelled';
+      }
       setIsDirty(false);
       isDirtyRef.current = false;
       notify('Сохранено', 'success');
-      return;
+      return 'saved';
+    } catch {
+      notify('Не удалось сохранить файл', 'error');
+      return 'failed';
     }
-    if (!isFileSystemAccessSupported) {
-      fallbackDownload();
-    } else if (folderHandle) {
-      const verified = await ensurePermission(folderHandle);
-      if (verified) {
-        await writeToFolder(verified);
-      } else {
-        // Permission denied, fall back to picker
-        const newHandle = await pickFolder();
-        if (newHandle) await writeToFolder(newHandle);
-        else return; // cancelled
-      }
-    } else {
-      // No folder stored yet — pick one
-      const newHandle = await pickFolder();
-      if (newHandle) await writeToFolder(newHandle);
-      else return; // cancelled
-    }
-    setIsDirty(false);
-    isDirtyRef.current = false;
-    notify('Сохранено', 'success');
   }
 
   async function handleLoadFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -196,24 +206,14 @@ export function App() {
     setDropdownOpen(false);
     try {
       const text = await file.text();
-      const raw = JSON.parse(text) as Record<string, unknown>;
-      if (raw.version !== 1 || !raw.curriculumPlan) {
-        notify('Неверный формат файла', 'error');
-        return;
-      }
+      const parsed = parseFullBackup(text);
       if (!confirm('Загрузить файл и заменить текущие данные в браузере?')) return;
-      loadFullState({
-        curriculumPlan: (raw.curriculumPlan as CurriculumPlan) ?? null,
-        teachers: (raw.teachers as RNTeacher[]) ?? [],
-        deptGroups: (raw.deptGroups as DeptGroup[]) ?? [],
-        assignments: (raw.assignments as Assignment[]) ?? [],
-        homeroomAssignments: (raw.homeroomAssignments as HomeroomAssignment[]) ?? [],
-      });
+      loadFullState(parsed);
       setIsDirty(false);
       isDirtyRef.current = false;
       notify('Файл загружен', 'success');
-    } catch {
-      notify('Ошибка при чтении файла', 'error');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Ошибка при чтении файла', 'error');
     }
   }
 
@@ -237,11 +237,14 @@ export function App() {
   }
 
   async function handleCloseSave() {
-    await handleSave();
-    // After saving, allow Tauri to exit
-    if (IS_TAURI) {
-      const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('confirm_and_exit');
+    if (!IS_TAURI) return;
+    try {
+      await exitAfterConfirmedSave(handleSave, async () => {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('confirm_and_exit');
+      });
+    } catch {
+      notify('Не удалось закрыть приложение', 'error');
     }
   }
 

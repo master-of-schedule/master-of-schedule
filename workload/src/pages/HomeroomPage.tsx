@@ -13,15 +13,6 @@ export function HomeroomPage({ plan }: Props) {
   const { teachers, homeroomAssignments, setHomeroom, removeHomeroom } = useStore();
   const { notify } = useToast();
 
-  if (!plan) {
-    return (
-      <div>
-        <h2>Классные руководители</h2>
-        <p style={{ color: '#888' }}>Сначала загрузите учебный план (вкладка 1)</p>
-      </div>
-    );
-  }
-
   function getTeacherId(className: string): string {
     return homeroomAssignments.find((h) => h.className === className)?.teacherId ?? '';
   }
@@ -40,6 +31,15 @@ export function HomeroomPage({ plan }: Props) {
     () => new Map(teachers.map((t) => [t.id, t])),
     [teachers],
   );
+
+  if (!plan) {
+    return (
+      <div>
+        <h2>Классные руководители</h2>
+        <p style={{ color: '#888' }}>Сначала загрузите учебный план (вкладка 1)</p>
+      </div>
+    );
+  }
 
   function handleNameInput(className: string, name: string) {
     if (!name.trim()) {

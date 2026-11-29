@@ -53,6 +53,10 @@ interface ScheduleState {
   isDirty: boolean;
   /** JSON file has not been exported since the last schedule change */
   jsonIsDirty: boolean;
+  /** Monotonic editor revision; async saves may only acknowledge the revision they captured. */
+  revision: number;
+  /** Changes only when the editor opens or creates another version. */
+  sessionId: number;
 
   // Base template for diff highlighting (weekly schedules only)
   baseTemplateId: string | null;
@@ -128,7 +132,16 @@ interface ScheduleState {
     lessonNum: LessonNumber;
     lessonIndex: number;
     newLesson: ScheduledLesson;
-  }) => void;
+    expectedLessonId: string;
+    removedLessonIds?: string[];
+  }) => boolean;
+
+  moveLesson: (params: {
+    source: { className: string; day: Day; lessonNum: LessonNumber; lessonIndex: number; expectedLessonId: string };
+    target: { className: string; day: Day; lessonNum: LessonNumber };
+    room: string;
+    forceOverride?: boolean;
+  }) => boolean;
 
   // Actions - Substitution
   addSubstitution: (substitution: Substitution) => void;
@@ -202,8 +215,9 @@ interface ScheduleState {
     baseTemplateId?: string;
     baseTemplateSchedule?: Schedule;
   }) => void;
-  markSaved: (versionId: string, versionName: string) => void;
-  markJsonSaved: () => void;
+  markSaved: (versionId: string, versionName: string, revision?: number, sessionId?: number) => void;
+  markJsonSaved: (revision?: number) => void;
+  markBackupDirty: () => void;
   updateVersionName: (name: string) => void;
 
   // Helpers
@@ -325,6 +339,8 @@ export const useScheduleStore = create<ScheduleState>()(
     versionDaysPerWeek: null,
     isDirty: false,
     jsonIsDirty: false,
+    revision: 0,
+    sessionId: 0,
     history: [],
     historyIndex: -1,
     substitutions: [],
@@ -371,6 +387,7 @@ export const useScheduleStore = create<ScheduleState>()(
         removedLessons: newRemovedLessons,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -414,6 +431,7 @@ export const useScheduleStore = create<ScheduleState>()(
         removedLessons: newRemovedLessons,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
       return removed?.id ?? null;
     },
@@ -441,6 +459,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newHistory.length - 1,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
       return removed.id;
     },
@@ -492,6 +511,7 @@ export const useScheduleStore = create<ScheduleState>()(
         removedLessons: newRemovedLessons,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -503,7 +523,7 @@ export const useScheduleStore = create<ScheduleState>()(
       for (const name of classNames) {
         delete newSchedule[name];
       }
-      set({ schedule: newSchedule, isDirty: true, jsonIsDirty: true });
+      set({ schedule: newSchedule, isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
     },
 
     restorePartnerClassLessons: (savedSchedule) => {
@@ -514,7 +534,7 @@ export const useScheduleStore = create<ScheduleState>()(
       for (const [name, classSchedule] of entries) {
         newSchedule[name] = classSchedule;
       }
-      set({ schedule: newSchedule, isDirty: true, jsonIsDirty: true });
+      set({ schedule: newSchedule, isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
     },
 
     // Change room for a lesson
@@ -546,14 +566,20 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newHistory.length - 1,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
     // Replace a lesson with another
-    replaceLesson: ({ className, day, lessonNum, lessonIndex, newLesson }) => {
-      if (useDataStore.getState().isReadOnlyYear) return;
+    replaceLesson: ({ className, day, lessonNum, lessonIndex, newLesson, expectedLessonId, removedLessonIds }) => {
+      if (useDataStore.getState().isReadOnlyYear) return false;
       const state = get();
       const oldLesson = state.schedule[className]?.[day]?.[lessonNum]?.lessons?.[lessonIndex];
+      if (!oldLesson || oldLesson.id !== expectedLessonId) return false;
+      const consumedRemovalId = removedLessonIds?.find(id =>
+        state.removedLessons.some(item => item.id === id && item.reason !== 'completed' && item.reason !== 'sick')
+      );
+      if (removedLessonIds?.length && !consumedRemovalId) return false;
 
       // Remove old and add new
       let newSchedule = removeLessonFromSlot(state.schedule, className, day, lessonNum, lessonIndex);
@@ -566,7 +592,10 @@ export const useScheduleStore = create<ScheduleState>()(
           getAutomaticRemovalReason(state, oldLesson, day),
         )
         : null;
-      const newRemovedLessons = removed ? [...state.removedLessons, removed] : state.removedLessons;
+      const newRemovedLessons = [
+        ...state.removedLessons.filter(item => item.id !== consumedRemovalId),
+        ...(removed ? [removed] : []),
+      ];
 
       const newHistory = truncateHistory(state.history, state.historyIndex);
 
@@ -588,7 +617,29 @@ export const useScheduleStore = create<ScheduleState>()(
         removedLessons: newRemovedLessons,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
+      return true;
+    },
+
+    moveLesson: ({ source, target, room, forceOverride }) => {
+      if (useDataStore.getState().isReadOnlyYear) return false;
+      const state = get();
+      const oldLesson = state.schedule[source.className]?.[source.day]?.[source.lessonNum]?.lessons?.[source.lessonIndex];
+      if (!oldLesson || oldLesson.id !== source.expectedLessonId) return false;
+      let newSchedule = removeLessonFromSlot(state.schedule, source.className, source.day, source.lessonNum, source.lessonIndex);
+      newSchedule = addLessonToSlot(newSchedule, target.className, target.day, target.lessonNum, {
+        ...oldLesson,
+        room,
+        forceOverride: oldLesson.forceOverride || forceOverride ? true : undefined,
+      });
+      const history = truncateHistory(state.history, state.historyIndex);
+      history.push(createHistoryEntry('move', describeAction('move', {
+        subject: oldLesson.subject, className: target.className, day: target.day, lessonNum: target.lessonNum,
+      }), newSchedule, state.substitutions, state.removedLessons, state.sickLeaves, state.temporaryLessons));
+      set({ schedule: newSchedule, history, historyIndex: history.length - 1,
+        isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
+      return true;
     },
 
     // Add substitution record
@@ -598,6 +649,7 @@ export const useScheduleStore = create<ScheduleState>()(
         state.substitutions.push(substitution);
         state.isDirty = true;
         state.jsonIsDirty = true;
+        state.revision += 1;
       });
     },
 
@@ -610,6 +662,7 @@ export const useScheduleStore = create<ScheduleState>()(
           state.substitutions.splice(index, 1);
           state.isDirty = true;
           state.jsonIsDirty = true;
+          state.revision += 1;
         }
       });
     },
@@ -623,7 +676,7 @@ export const useScheduleStore = create<ScheduleState>()(
       history.push(createHistoryEntry('temporary_add', describeAction('temporary_add', {
         subject: lesson.subject, className: lesson.className ?? lesson.classOrGroup,
       }), state.schedule, state.substitutions, state.removedLessons, state.sickLeaves, temporaryLessons));
-      set({ temporaryLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true });
+      set({ temporaryLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
     },
 
     updateTemporaryLesson: (lesson) => {
@@ -653,7 +706,7 @@ export const useScheduleStore = create<ScheduleState>()(
       history.push(createHistoryEntry('temporary_edit', describeAction('temporary_edit', {
         subject: lesson.subject, className: lesson.className ?? lesson.classOrGroup,
       }), schedule, state.substitutions, removedLessons, state.sickLeaves, temporaryLessons));
-      set({ schedule, removedLessons, temporaryLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true });
+      set({ schedule, removedLessons, temporaryLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
     },
 
     // Remove a temporary lesson
@@ -668,7 +721,7 @@ export const useScheduleStore = create<ScheduleState>()(
       history.push(createHistoryEntry('temporary_delete', describeAction('temporary_delete', {
         subject: lesson.subject, className: lesson.className ?? lesson.classOrGroup,
       }), state.schedule, state.substitutions, removedLessons, state.sickLeaves, temporaryLessons));
-      set({ temporaryLessons, removedLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true });
+      set({ temporaryLessons, removedLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
     },
 
     mergePartnerLesson: ({ className, day, lessonNum, partnerLessonIndex, requirement, room }) => {
@@ -693,7 +746,7 @@ export const useScheduleStore = create<ScheduleState>()(
       history.push(createHistoryEntry('partner_merge', describeAction('partner_merge', {
         subject: requirement.subject, className,
       }), schedule, state.substitutions, removedLessons, state.sickLeaves, temporaryLessons));
-      set({ schedule, removedLessons, temporaryLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true });
+      set({ schedule, removedLessons, temporaryLessons, history, historyIndex: history.length - 1, isDirty: true, jsonIsDirty: true, revision: get().revision + 1 });
     },
 
     markLessonsCompleted: ({ requirement, className, removalIds, count, implicitReason }) => {
@@ -737,6 +790,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newHistory.length - 1,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -762,6 +816,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newHistory.length - 1,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -790,6 +845,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newHistory.length - 1,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -807,6 +863,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newIndex,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -824,6 +881,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: newIndex,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -840,6 +898,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: 0,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -856,6 +915,7 @@ export const useScheduleStore = create<ScheduleState>()(
         historyIndex: index,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 
@@ -887,6 +947,7 @@ export const useScheduleStore = create<ScheduleState>()(
         : [...state.acknowledgedConflictKeys, key],
       isDirty: true,
       jsonIsDirty: true,
+        revision: get().revision + 1,
     })),
     clearConflictAcks: (day, lessonNum) => set((state) => ({
       acknowledgedConflictKeys: state.acknowledgedConflictKeys.filter(
@@ -907,7 +968,9 @@ export const useScheduleStore = create<ScheduleState>()(
         mondayDate: mondayDate ?? null,
         versionDaysPerWeek: daysPerWeek ?? null,
         isDirty: false,
-        jsonIsDirty: false,
+        jsonIsDirty: get().jsonIsDirty,
+        revision: get().revision + 1,
+        sessionId: get().sessionId + 1,
         history: [initialEntry],
         historyIndex: 0,
         substitutions: [],
@@ -949,7 +1012,9 @@ export const useScheduleStore = create<ScheduleState>()(
         mondayDate: mondayDate ?? null,
         versionDaysPerWeek: versionDaysPerWeek ?? null,
         isDirty: false,
-        jsonIsDirty: false,
+        jsonIsDirty: get().jsonIsDirty,
+        revision: get().revision + 1,
+        sessionId: get().sessionId + 1,
         history: [initialEntry],
         historyIndex: 0,
         substitutions: substitutions ?? [],
@@ -964,18 +1029,20 @@ export const useScheduleStore = create<ScheduleState>()(
     },
 
     // Mark as saved
-    markSaved: (versionId, versionName) => {
-      set({
-        versionId,
-        versionName,
-        isDirty: false,
-      });
+    markSaved: (versionId, versionName, revision = get().revision, sessionId = get().sessionId) => {
+      set((state) => ({
+        versionId: state.sessionId === sessionId ? state.versionId ?? versionId : state.versionId,
+        versionName: state.sessionId === sessionId && state.revision === revision ? versionName : state.versionName,
+        isDirty: state.sessionId === sessionId && state.revision === revision ? false : state.isDirty,
+      }));
     },
 
     // Mark JSON file as saved (exported)
-    markJsonSaved: () => {
-      set({ jsonIsDirty: false });
+    markJsonSaved: (revision = get().revision) => {
+      set((state) => ({ jsonIsDirty: state.revision === revision ? false : state.jsonIsDirty }));
     },
+
+    markBackupDirty: () => set({ jsonIsDirty: true, revision: get().revision + 1 }),
 
     // Update version name
     updateVersionName: (name) => {
@@ -984,6 +1051,7 @@ export const useScheduleStore = create<ScheduleState>()(
         versionName: name,
         isDirty: true,
         jsonIsDirty: true,
+        revision: get().revision + 1,
       });
     },
 

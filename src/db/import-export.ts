@@ -18,13 +18,13 @@ import type {
 } from '@/types';
 import { db, getSettings } from './database';
 import { replaceAllData, getAllData } from './data';
-import { getAllVersions, getVersion } from './versions';
 import { inferRoomShortName } from '@/utils/roomUtils';
 import { getRequirementClassName } from '@/utils/classNames';
 import { migrateLegacyLessonStatuses } from '@/logic/weeklyLessonState';
 import { generateId } from '@/utils/generateId';
 import { migrateSingleLessonList, AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { requirementsForList } from '@/logic/lessonLists';
+import { validateExportData } from './validateExport';
 
 // ============ JSON Export/Import ============
 
@@ -177,7 +177,7 @@ export function parseExportData(jsonString: string): ExportData {
     throw new Error('Неизвестный формат файла.');
   }
 
-  if (!data.version) {
+  if (typeof data.version !== 'string' || !data.version) {
     throw new Error('Неизвестный формат файла: отсутствует версия.');
   }
 
@@ -199,13 +199,18 @@ export function parseExportData(jsonString: string): ExportData {
         `Обновите приложение.`
       );
     }
-    migrated = migrateFn(migrated);
+    try {
+      migrated = migrateFn(migrated);
+    } catch {
+      throw new Error('Файл повреждён: не удалось прочитать данные старого формата.');
+    }
   }
 
   if (!Array.isArray(migrated.lessonLists) || migrated.lessonLists.length === 0 ||
       !Array.isArray(migrated.lessonRequirements) || !Array.isArray(migrated.scheduleVersions)) {
     throw new Error('В файле отсутствуют списки занятий или расписания.');
   }
+  validateExportData(migrated);
   const listIds = new Set(migrated.lessonLists.map(list => list.id));
   if (listIds.size !== migrated.lessonLists.length ||
       migrated.lessonLists.some(list => !list.id || !list.name?.trim()) ||
@@ -242,42 +247,49 @@ export function getExportSummary(data: ExportData): ExportSummary {
 /**
  * Export all data to JSON
  */
-export async function exportToJson(): Promise<string> {
-  const data = await getAllData();
-  const versions = await getAllVersions();
-  const appSettings = await getSettings();
+export async function exportToJson(activeVersion?: Version): Promise<string> {
+  // Ensure the default settings record exists before the read-only transaction.
+  await getSettings();
+  return db.transaction('r', [db.teachers, db.rooms, db.classes, db.groups,
+    db.lessonRequirements, db.lessonLists, db.versions, db.settings], async () => {
+    const [data, versions, appSettings] = await Promise.all([
+      getAllData(), db.versions.toArray(), db.settings.get('default'),
+    ]);
+    const exportData: ExportData = {
+      version: CURRENT_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      ...data,
+      scheduleVersions: prepareExportVersions(versions, data.lessonRequirements, activeVersion),
+      settings: {
+        gapExcludedClasses: appSettings?.gapExcludedClasses,
+        customSubjects: appSettings?.customSubjects,
+        selectedLessonListId: appSettings?.selectedLessonListId,
+      },
+    };
+    return JSON.stringify(exportData, null, 2);
+  });
+}
 
-  // Get full version data
+export function prepareExportVersions(versions: Version[], requirements: LessonRequirement[], activeVersion?: Version): Version[] {
   const fullVersions: Version[] = [];
-  for (const v of versions) {
-    const full = await getVersion(v.id);
-    if (full) {
+  for (const full of versions) {
       const cleanVersion = { ...full } as Version & { lessonListSnapshot?: unknown };
       delete cleanVersion.lessonListSnapshot;
+      const version = activeVersion?.id === full.id ? { ...cleanVersion, ...activeVersion, createdAt: full.createdAt, isActiveTemplate: full.isActiveTemplate, comment: full.comment } : cleanVersion;
       const removedLessons = migrateLegacyLessonStatuses(
-        requirementsForList(data.lessonRequirements, full.lessonListId),
-        full.temporaryLessons ?? [],
-        full.removedLessons ?? [],
-        full.lessonStatuses,
+        requirementsForList(requirements, version.lessonListId),
+        version.temporaryLessons ?? [],
+        version.removedLessons ?? [],
+        version.lessonStatuses,
         generateId,
       );
-      fullVersions.push({ ...cleanVersion, removedLessons, lessonStatuses: undefined });
-    }
+      fullVersions.push({ ...version, removedLessons, lessonStatuses: undefined });
+  }
+  if (activeVersion && !fullVersions.some(version => version.id === activeVersion.id)) {
+    fullVersions.push({ ...activeVersion, lessonStatuses: undefined });
   }
 
-  const exportData: ExportData = {
-    version: CURRENT_SCHEMA_VERSION,
-    exportedAt: new Date().toISOString(),
-    ...data,
-    scheduleVersions: fullVersions,
-    settings: {
-      gapExcludedClasses: appSettings.gapExcludedClasses,
-      customSubjects: appSettings.customSubjects,
-      selectedLessonListId: appSettings.selectedLessonListId,
-    },
-  };
-
-  return JSON.stringify(exportData, null, 2);
+  return fullVersions;
 }
 
 /**
@@ -315,11 +327,7 @@ export async function importFromJson(jsonString: string): Promise<void> {
     await db.substitutions.clear();
 
     for (const version of data.scheduleVersions ?? []) {
-      await db.versions.add({
-        ...version,
-        createdAt: new Date(version.createdAt),
-        mondayDate: version.mondayDate ? new Date(version.mondayDate) : undefined,
-      });
+      await db.versions.add(restoreVersionDates(version));
     }
 
     const activeTemplate = (data.scheduleVersions ?? []).find(v => v.isActiveTemplate);
@@ -337,6 +345,16 @@ export async function importFromJson(jsonString: string): Promise<void> {
       customSubjects: data.settings?.customSubjects ?? currentSettings?.customSubjects,
     });
   });
+}
+
+/** JSON serialization turns dates into strings; restore all persisted date fields. */
+export function restoreVersionDates(version: Version): Version {
+  return {
+    ...version,
+    createdAt: new Date(version.createdAt),
+    mondayDate: version.mondayDate ? new Date(version.mondayDate) : undefined,
+    substitutions: version.substitutions.map(sub => ({ ...sub, date: new Date(String(sub.date)) })),
+  };
 }
 
 /**
