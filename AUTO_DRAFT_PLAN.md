@@ -8,7 +8,7 @@ Status: proposed, with a new feasibility gate for the no-class-gap requirement. 
 - A weaker model that allowed class gaps solved from a standalone `index.html` opened with `file://` in Chromium, using an inline classic worker and one solver thread. The new zero-gap model did not return a candidate within five minutes in two browser formulations. Browser speed for the mandatory rule remains unproved. Microsoft Edge on Windows and Tauri have not been tested.
 - A contradictory pair requirement and teacher daily limit prevented a solution under the original inputs. The agreed rule is that the required consecutive pair may exceed that teacher's one-lesson-per-class daily limit. The app needs a general, visible way to express such an exception; it must not contain a school-specific special case.
 - A complete timetable is not automatically an acceptable timetable. Stakeholder feedback makes **zero class gaps a mandatory condition**, not a quality preference. The first native zero-gap result moved most occupied cells; a five-minute attempt to minimize movement found no candidate. Teacher gaps and other preferences still need optimisation.
-- The experiment started from existing lesson placements and kept parallel lessons in their existing bundles. Building a template from an incomplete or empty list still needs its own verification. Protected partner classes contain deliberately incomplete schedules; whether the no-gap rule exempts those fixed classes is awaiting confirmation.
+- The experiment started from existing lesson placements and kept parallel lessons in their existing bundles. Building a template from an incomplete or empty list still needs its own verification. Protected partner classes contain deliberately incomplete schedules. The user confirmed that their placements stay fixed and the no-gap rule applies to the school's own classes only.
 
 ## Product behaviour
 
@@ -32,9 +32,9 @@ Status: proposed, with a new feasibility gate for the no-class-gap requirement. 
 ## Computation and quality
 
 1. **Preflight:** validate references, group links, protected placements, room capacities, and elementary contradictions between mandatory rules. Show actionable messages before a long run.
-2. **Hard feasibility:** place every eligible lesson without breaking mandatory rules, including zero gaps in every regular class's daily schedule. Protected placements remain fixed. Distinguish a proved conflict from a time limit with no answer. Partner classes with deliberately partial occupancy need an explicit exemption from the no-gap check.
+2. **Hard feasibility:** place every eligible lesson without breaking mandatory rules, including zero gaps in every own class's daily schedule. Partner-class placements remain fixed and are exempt from the no-gap check because their supplied timetable is intentionally incomplete. Distinguish a proved conflict from a time limit with no answer.
 3. **Rooms:** assign rooms with subject, capacity and simultaneous-class limits. The time and room stages must feed back into each other when a time solution has no room solution; do not present such a result as complete.
-4. **Partial result:** if a full solution is proved impossible, maximize placed lessons under the mandatory rules, including no gaps among placed lessons of each regular class, and explain the limiting rules and unplaced lessons. Existing protected lessons stay fixed.
+4. **Partial result:** if a full solution is proved impossible, maximize placed lessons under the mandatory rules, including no gaps among placed lessons of each own class, and explain the limiting rules and unplaced lessons. Existing protected lessons stay fixed.
 5. **Quality:** after hard feasibility, prefer fewer teacher gaps, changes to previously placed lessons, room moves, teacher room transitions, and advisory-rule warnings. Class gaps cannot be traded against any preference. Use a documented priority order, then benchmark the remaining trade-offs on synthetic and private realistic data before fixing weights.
 6. **Final check:** an independent pure validator checks the complete candidate before preview or save. The same rule definitions drive manual warnings, final validation, and solver input.
 
@@ -50,12 +50,11 @@ Status: proposed, with a new feasibility gate for the no-class-gap requirement. 
 
 1. **Feasibility gate:** improve or replace the browser solver model until it finds a complete, zero-gap timetable with rooms and materially fewer moves on the private realistic dataset within the accepted time. Validate it independently. Record peak memory and single-file size; stop here if this gate fails.
 2. Add rule types, editors, Excel import, persistence migrations, and preflight checks. Test old-file migration and round trips.
-3. Build the shared validator and synthetic fixtures for groups, two teachers, unavailable rooms, missing sizes, mandatory pairs, protected lessons, class-gap rejection, and contradictory rules. Verify manual and weekly warnings.
+3. Build the shared validator and synthetic fixtures for groups, two teachers, unavailable rooms, missing sizes, mandatory pairs, protected lessons, own-class gap rejection, partner-class gap exemption, and contradictory rules. Verify manual and weekly warnings.
 4. Integrate the browser worker, partial results, room feedback, quality objectives, cancellation, progress, and result preview. Verify that cancellation and dismissal do not mutate the current timetable.
-5. Run the full test suite and production build. Test the standalone file in Edge and the Tauri build, including reload and JSON export/import. Reject every candidate with a regular-class gap; measure solve time, memory, file size, teacher gaps, and placement changes before a preview is sent.
+5. Run the full test suite and production build. Test the standalone file in Edge and the Tauri build, including reload and JSON export/import. Reject every candidate with an own-class gap; measure solve time, memory, file size, teacher gaps, and placement changes before a preview is sent.
 
 ## Open input
 
 - Concrete teacher-and-subject allowed-room mappings have not been supplied. The feasibility experiment used room rules and teachers' preferred rooms; additional mandatory mappings may change the result.
 - The quality priority order above needs review. Class gaps are forbidden; the remaining trade-off is how strongly to preserve prior placements versus reducing teacher gaps and other advisory issues when the user has authorised a rearrangement.
-- The supplied protected partner timetable has internal empty periods because it represents only part of the partner school's lessons. Confirm that these fixed classes are exempt from the no-gap rule.
