@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from .preflight import DAYS, inspect_export
+from .reconcile import exact_requirement_match
 
 
 class JobInputError(ValueError):
@@ -23,7 +24,8 @@ def _placed_lessons(version: dict[str, Any] | None):
 
 
 def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: str,
-                version_id: str | None = None, *, mode: str = "preserve") -> dict[str, Any]:
+                version_id: str | None = None, *, mode: str = "preserve",
+                reconcile_stale_ids: bool = False) -> dict[str, Any]:
     """Use requirements as authority; old cells only give placements or protected anchors.
 
     ``preserve`` locks all source lessons. ``rearrange`` keeps their positions as
@@ -43,9 +45,18 @@ def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: s
     groups = {item["name"]: item for item in export["groups"]}
     partners = {item["name"] for item in export["classes"] if item.get("isPartner")}
     existing: dict[str, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
+    reconciliations = []
     unlinked = 0
     for class_name, slot, lesson in _placed_lessons(version):
         requirement = requirement_by_id.get(lesson["requirementId"])
+        if requirement is None and reconcile_stale_ids:
+            matched_id = exact_requirement_match(class_name, lesson, requirements,
+                                                 export["groups"])
+            if matched_id:
+                requirement = requirement_by_id[matched_id]
+                reconciliations.append({"sourceLessonId": lesson["id"],
+                                        "oldRequirementId": lesson["requirementId"],
+                                        "requirementId": matched_id})
         if requirement is None:
             unlinked += 1
             continue
@@ -57,7 +68,7 @@ def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: s
             raise JobInputError(f"Placed lesson {lesson['id']} disagrees with its requirement.")
         existing[requirement["id"]].append((slot, lesson))
     if unlinked:
-        raise JobInputError(f"Source has {unlinked} unlinked lessons; add explicit supplemental requirements or remove them deliberately.")
+        raise JobInputError(f"Source has {unlinked} unmatched lessons; add explicit supplemental requirements or resolve them deliberately.")
 
     occurrences = []
     for requirement in sorted(requirements, key=lambda item: item["id"]):
@@ -94,6 +105,7 @@ def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: s
         "sourceVersionId": version_id,
         "mode": mode,
         "occurrences": occurrences,
+        "reconciliations": reconciliations,
         "teachers": export["teachers"],
         "rooms": export["rooms"],
         "classes": export["classes"],

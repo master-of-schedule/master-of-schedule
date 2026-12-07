@@ -2,6 +2,7 @@ import copy
 import unittest
 
 from draft_solver.job import JobInputError, compile_job
+from draft_solver.preflight import inspect_export
 from test_preflight import export_fixture, rules_fixture
 
 
@@ -18,7 +19,7 @@ class JobTests(unittest.TestCase):
         export["scheduleVersions"][0]["schedule"]["5A"]["Пн"]["2"] = {
             "lessons": [{"id": "extra-1", "requirementId": "extra-req",
                          "subject": "Meeting", "teacher": "Teacher A", "room": "-101-"}]}
-        with self.assertRaisesRegex(JobInputError, "unlinked lessons"):
+        with self.assertRaisesRegex(JobInputError, "unmatched lessons"):
             compile_job(export, rules_fixture(), "list-1", "version-1")
         rules = rules_fixture()
         rules["gradeSubjectRules"]["5"]["Meeting"] = {}
@@ -29,6 +30,30 @@ class JobTests(unittest.TestCase):
         extra = next(o for o in job["occurrences"] if o["requirementId"] == "extra-req")
         self.assertEqual(extra["allowedDays"], ["Пн"])
         self.assertTrue(extra["fixed"])
+
+    def test_exact_stale_id_reconciles_only_when_requested(self):
+        export = export_fixture()
+        lesson = export["scheduleVersions"][0]["schedule"]["5A"]["Пн"]["1"]["lessons"][0]
+        lesson["requirementId"] = "obsolete-id"
+        inspection = inspect_export(export, rules_fixture(), "list-1", "version-1")
+        self.assertEqual(inspection["stats"]["exactlyReconcilableLessons"], 1)
+        with self.assertRaisesRegex(JobInputError, "unmatched lessons"):
+            compile_job(export, rules_fixture(), "list-1", "version-1")
+        job = compile_job(export, rules_fixture(), "list-1", "version-1",
+                          reconcile_stale_ids=True)
+        self.assertEqual(job["reconciliations"][0]["requirementId"], "req-1")
+        self.assertEqual(job["occurrences"][0]["oldSlot"], 0)
+
+    def test_ambiguous_stale_id_is_not_guessed(self):
+        export = export_fixture()
+        lesson = export["scheduleVersions"][0]["schedule"]["5A"]["Пн"]["1"]["lessons"][0]
+        lesson["requirementId"] = "obsolete-id"
+        duplicate = copy.deepcopy(export["lessonRequirements"][0])
+        duplicate["id"] = "req-2"
+        export["lessonRequirements"].append(duplicate)
+        with self.assertRaisesRegex(JobInputError, "unmatched lessons"):
+            compile_job(export, rules_fixture(), "list-1", "version-1",
+                        reconcile_stale_ids=True)
 
     def test_rearrange_keeps_old_location_as_hint(self):
         job = compile_job(export_fixture(), rules_fixture(), "list-1", "version-1",

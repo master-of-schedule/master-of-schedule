@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--version-id")
         command.add_argument("--output", type=Path, required=command is solve)
     solve.add_argument("--mode", choices=("preserve", "rearrange"), default="preserve")
+    solve.add_argument("--reconcile-stale-ids", action="store_true")
     solve.add_argument("--max-seconds", type=float, default=3600)
     solve.add_argument("--workers", type=int, default=4)
     args = parser.parse_args(argv)
@@ -47,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             job = compile_job(export, rules, args.lesson_list_id, args.version_id,
-                              mode=args.mode)
+                              mode=args.mode, reconcile_stale_ids=args.reconcile_stale_ids)
         except JobInputError as error:
             result = {"format": "rshr-draft-result", "version": 1,
                       "status": "blocked", "errors": [str(error)], "placements": []}
@@ -62,6 +63,7 @@ def main(argv: list[str] | None = None) -> int:
                       "lessonListId": job["lessonListId"],
                       "sourceVersionId": job["sourceVersionId"],
                       "mode": job["mode"], **candidate}
+            result["reconciliations"] = job["reconciliations"]
     serialized = json.dumps(result, ensure_ascii=False, indent=2)
     try:
         if args.output:

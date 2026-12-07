@@ -107,6 +107,12 @@ class PreflightTests(unittest.TestCase):
         result = inspect_export(export, rules_fixture(), "list-1", "version-1")
         self.assertEqual(result["status"], "blocked")
 
+    def test_weekend_teacher_bans_do_not_block_five_day_grid(self):
+        export = export_fixture()
+        export["teachers"][0]["bans"] = {"Сб": [1]}
+        result = inspect_export(export, rules_fixture(), "list-1")
+        self.assertEqual(result["status"], "ready")
+
     def test_cli_writes_inspection_without_changing_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

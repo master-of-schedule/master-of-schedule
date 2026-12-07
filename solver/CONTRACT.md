@@ -58,7 +58,12 @@ subject names.
 means no stated capacity limit. An exception changes only the named rule for
 the named teacher and class; it never waives teacher overlap or time bans.
 All limits are positive integers where present. Supplemental requirements
-use the ordinary lesson-requirement fields and may add `allowedDays`.
+use the ordinary lesson-requirement fields and may add `allowedDays`. Existing
+source lessons with obsolete requirement IDs can be reconciled only when their
+class/group (resolved through the Groups table), subject, and both teachers
+match exactly one requirement. `inspect` reports that count. `solve` requires
+an explicit `--reconcile-stale-ids` option before applying those matches and
+records each mapping in the result. Ambiguous matches remain blocked.
 
 ## Inspection output
 
@@ -75,7 +80,8 @@ additional rule for that pair.
 
 `solve` writes `rshr-draft-result` version 1 to a new file. It carries the
 source fingerprint, selected list/version IDs, mode, status (`complete`,
-`blocked`, `infeasible`, `unknown`, or `cancelled`), and one room-assigned
+`blocked`, `infeasible`, `unknown`, or `cancelled`), the reviewed reconciliation
+mapping if requested, and one room-assigned
 placement per occurrence for a complete result. Each placement identifies
 an occurrence as `requirementId#ordinal`, plus a zero-based 0–39 slot and a
 room short name. The result is independently validated before `complete` is

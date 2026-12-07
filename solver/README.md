@@ -21,6 +21,9 @@ allows moving existing school lessons while keeping partner classes fixed.
 The solver rejects unlinked lessons, surplus placements, incomplete partner
 classes, missing rules, and broken group links. Supplemental requirements in
 the rule snapshot explicitly cover lessons outside the selected list.
+If inspection shows old IDs with unique exact matches, use
+`--reconcile-stale-ids` to include them. The result records every such mapping.
+Unknown or ambiguous lessons still block the calculation.
 
 The first solver implements exact coverage, teacher time bans and collisions,
 class gaps, reciprocal parallel groups, teacher daily limits, subject limits

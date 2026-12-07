@@ -8,10 +8,13 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
+from .reconcile import exact_requirement_match
+
 EXPORT_SCHEMA_VERSION = "3.11"
 RULE_FORMAT = "rshr-draft-rules"
 RULE_VERSION = 1
 DAYS = ("Пн", "Вт", "Ср", "Чт", "Пт")
+ALL_DAYS = DAYS + ("Сб", "Вс")
 
 
 def _record(value: Any) -> dict[str, Any]:
@@ -190,7 +193,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
     for item in records["teachers"]:
         bans = item.get("bans")
         if not isinstance(bans, dict) or any(
-                day not in DAYS or not isinstance(periods, list)
+                day not in ALL_DAYS or not isinstance(periods, list)
                 or any(not _positive_int(period) or period > 8 for period in periods)
                 for day, periods in bans.items()):
             errors.append("A teacher has invalid time bans.")
@@ -258,6 +261,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
 
     placed = Counter()
     unlinked = 0
+    reconcilable = 0
     duplicate_lesson_ids = set()
     seen_lesson_ids = set()
     if version:
@@ -292,6 +296,10 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
                             placed[rid] += 1
                         else:
                             unlinked += 1
+                            if exact_requirement_match(class_name, lesson,
+                                                       requirements + supplemental,
+                                                       records["groups"]):
+                                reconcilable += 1
                     if len(_records(cell["lessons"])) != len(cell["lessons"]):
                         errors.append("Source schedule contains a non-object lesson.")
     if duplicate_lesson_ids:
@@ -306,6 +314,8 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
         warnings.append(f"Source version has {surplus} placements beyond weekly requirements.")
     if unlinked:
         warnings.append(f"Source version has {unlinked} lessons outside the selected list.")
+    if reconcilable:
+        warnings.append(f"{reconcilable} old links have one exact selected-list match; review before reconciling.")
 
     source = {
         "lessonList": lists[0] if lists else None,
@@ -328,6 +338,8 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
             "missingOccurrences": missing,
             "surplusOccurrences": surplus,
             "unlinkedPlacedLessons": unlinked,
+            "exactlyReconcilableLessons": reconcilable,
+            "unmatchedUnlinkedLessons": unlinked - reconcilable,
             "groupLinkIssues": group_issues,
             "missingRoomRules": len(missing_room_rules),
             "unruledGradeSubjects": len(unruled),
