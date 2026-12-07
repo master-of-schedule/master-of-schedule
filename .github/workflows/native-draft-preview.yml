@@ -1,0 +1,23 @@
+name: Native draft preview
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows-companion:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Build and smoke-test Windows companion
+        shell: pwsh
+        run: ./solver/build_windows.ps1
+      - name: Upload internal preview artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rshr-draft-windows-preview
+          path: solver/build/windows-dist/RSHR-Draft/
+          if-no-files-found: error
