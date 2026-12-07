@@ -65,6 +65,7 @@ class WorkbookRulesTests(unittest.TestCase):
             self.assertEqual(prepared["review"]["addedTeacherBanPeriods"], 3)
             self.assertEqual(prepared["review"]["removedTeacherBanPeriods"], 0)
             self.assertEqual(prepared["review"]["gradeSubjectsStillEmpty"], 0)
+            self.assertEqual(prepared["review"]["unresolvedTeacherRoomPreferences"], [])
             inspection = inspect_export(export, rules, "list-1")
             self.assertEqual(inspection["status"], "ready")
             self.assertEqual(inspection["stats"]["teachersWithChangedBans"], 1)
@@ -100,6 +101,18 @@ class WorkbookRulesTests(unittest.TestCase):
             export["teachers"].append({"id": "t2", "name": "Teacher B", "bans": {}})
             with self.assertRaisesRegex(WorkbookInputError, "omits"):
                 prepare_rules(export, *paths)
+
+    def test_free_text_teacher_room_preference_is_reported_not_guessed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = write_books(Path(temporary))
+            from openpyxl import load_workbook
+            book = load_workbook(paths[0])
+            book.active["C3"] = "101, 102 (Science)"
+            book.save(paths[0])
+            prepared = prepare_rules(export_fixture(), *paths)
+            self.assertEqual(len(prepared["review"]["unresolvedTeacherRoomPreferences"]), 1)
+            self.assertEqual(prepared["rules"]["teacherRules"]["Teacher A"][
+                "preferredRoomText"], "101, 102 (Science)")
 
     def test_cli_writes_new_rule_and_review_files(self):
         import json

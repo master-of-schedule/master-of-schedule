@@ -30,7 +30,7 @@ Unknown or ambiguous lessons still block the calculation.
 `prepare-rules` takes the teacher, room and grade-band spreadsheets in the
 layouts supplied for this feature. It checks all teacher names and room codes
 against the export and reports changed teacher bans, subjects with no extra
-table rule, and rooms marked `нет`. A private optional `--policy policy.json`
+table rule, rooms marked `нет`, and free-form teacher room preferences. A private optional `--policy policy.json`
 adds approved exceptions or subject-time rules. The generated JSON and review
 contain school data and must stay outside the public repository. `review-input`
 produces a separate human-readable comparison of the selected list with an

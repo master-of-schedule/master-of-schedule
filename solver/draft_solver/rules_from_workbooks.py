@@ -91,6 +91,8 @@ def _teacher_rules(path: Path, export: dict[str, Any]):
     changed_bans = []
     added_ban_periods = 0
     removed_ban_periods = 0
+    free_text_rooms = []
+    room_codes = {item["shortName"] for item in export["rooms"]}
     for number, row in enumerate(rows[2:], start=3):
         if not row or _blank(row[0]):
             if any(not _blank(value) for value in row[1:]):
@@ -110,6 +112,9 @@ def _teacher_rules(path: Path, export: dict[str, Any]):
                                      for day, periods in bans.items())
             removed_ban_periods += sum(len(set(periods) - set(bans.get(day, [])))
                                        for day, periods in current.items())
+        room_text = str(row[2]).strip() if not _blank(row[2]) else None
+        if room_text and room_text not in room_codes:
+            free_text_rooms.append({"teacher": name, "text": room_text})
         result[name] = {
             "bans": bans,
             "maxLessonsPerDay": _integer(row[4], f"Teacher row {number}, daily max"),
@@ -118,12 +123,12 @@ def _teacher_rules(path: Path, export: dict[str, Any]):
                                            allow_zero=True),
             "maxGapsPerDay": _integer(row[7], f"Teacher row {number}, daily gaps",
                                       allow_zero=True),
-            "preferredRoomText": str(row[2]).strip() if not _blank(row[2]) else None,
+            "preferredRoomText": room_text,
         }
     missing = set(exported) - set(result)
     if missing:
         raise WorkbookInputError(f"Teacher workbook omits {len(missing)} exported teachers.")
-    return result, changed_bans, added_ban_periods, removed_ban_periods
+    return result, changed_bans, added_ban_periods, removed_ban_periods, free_text_rooms
 
 
 def _room_rules(path: Path, export: dict[str, Any]):
@@ -204,7 +209,8 @@ def _grade_rules(path: Path):
 def prepare_rules(export: dict[str, Any], teacher_path: Path, room_path: Path,
                   grade_path: Path, *, policy: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return rules and a private review summary; never change the export."""
-    teacher_rules, changed_bans, added_bans, removed_bans = _teacher_rules(teacher_path, export)
+    (teacher_rules, changed_bans, added_bans, removed_bans,
+     free_text_rooms) = _teacher_rules(teacher_path, export)
     room_rules, manual = _room_rules(room_path, export)
     grade_rules = _grade_rules(grade_path)
     groups = {item["name"]: item for item in export["groups"]}
@@ -257,6 +263,7 @@ def prepare_rules(export: dict[str, Any], teacher_path: Path, room_path: Path,
         "addedTeacherBanPeriods": added_bans,
         "removedTeacherBanPeriods": removed_bans,
         "manualOnlyRooms": manual,
+        "unresolvedTeacherRoomPreferences": free_text_rooms,
         "gradeSubjectsWithoutTableRules": len(inferred_empty),
         "gradeSubjectsStillEmpty": sum(not grade_rules[grade][subject]
                                        for grade, subject in inferred_empty),

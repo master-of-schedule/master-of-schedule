@@ -88,6 +88,9 @@ rules; no school names or exceptions are embedded in source code.
 Teacher daily and gap limits and grade daily minima are advisory data in the
 snapshot. The current solver scores preferred days and periods, but the other
 advisory limits are not yet part of quality optimisation.
+Teacher room entries that are not an exact room code are retained as
+`preferredRoomText` and listed in the review. The solver does not guess how
+free-form or subject-specific text maps to rooms.
 
 ## Inspection output
 
