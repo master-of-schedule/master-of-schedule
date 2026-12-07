@@ -1,0 +1,127 @@
+import copy
+import unittest
+
+from draft_solver.job import compile_job
+from draft_solver.solver import solve_job
+from draft_solver.validate import validate_candidate
+from test_preflight import export_fixture, rules_fixture
+
+
+def solve(export, rules, *, version_id=None, mode="preserve"):
+    job = compile_job(export, rules, "list-1", version_id, mode=mode)
+    return job, solve_job(job, max_seconds=5, workers=2)
+
+
+class SolverTests(unittest.TestCase):
+    def test_blank_list_places_all_occurrences_without_class_gaps(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 3
+        job, result = solve(export, rules_fixture())
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(len(result["placements"]), 3)
+        self.assertTrue(all(p["room"] == "-101-" for p in result["placements"]))
+        slots = {p["slot"] for p in result["placements"]}
+        for day in range(5):
+            periods = sorted(slot % 8 for slot in slots if slot // 8 == day)
+            if periods:
+                self.assertEqual(periods, list(range(periods[0], periods[-1] + 1)))
+
+    def test_protected_placement_remains_in_its_room(self):
+        job, result = solve(export_fixture(), rules_fixture(), version_id="version-1")
+        self.assertEqual(result["status"], "complete")
+        anchored = next(p for p in result["placements"] if p["occurrenceId"] == "req-1#1")
+        self.assertEqual((anchored["slot"], anchored["room"]), (0, "-101-"))
+
+    def test_teacher_ban_blocks_monday_placement(self):
+        export = export_fixture()
+        export["teachers"][0]["bans"] = {"Пн": list(range(1, 9))}
+        job, result = solve(export, rules_fixture())
+        self.assertEqual(result["status"], "complete")
+        self.assertTrue(all(p["slot"] // 8 != 0 for p in result["placements"]))
+
+    def test_reciprocal_parallel_groups_can_share_class_slot(self):
+        export = export_fixture()
+        export["groups"] = [
+            {"id": "g1", "name": "5A-A", "className": "5A", "parallelGroup": "5A-B"},
+            {"id": "g2", "name": "5A-B", "className": "5A", "parallelGroup": "5A-A"},
+        ]
+        export["teachers"].append({"id": "t2", "name": "Teacher B", "bans": {}})
+        for teacher in export["teachers"]:
+            teacher["bans"] = {day: list(range(1, 9)) for day in ("Вт", "Ср", "Чт", "Пт")}
+        export["rooms"].append({"id": "r2", "shortName": "-102-"})
+        export["lessonRequirements"] = [
+            {"id": "a", "lessonListId": "list-1", "type": "group", "classOrGroup": "5A-A",
+             "subject": "Mathematics", "teacher": "Teacher A", "countPerWeek": 1},
+            {"id": "b", "lessonListId": "list-1", "type": "group", "classOrGroup": "5A-B",
+             "subject": "Mathematics", "teacher": "Teacher B", "countPerWeek": 1},
+        ]
+        rules = rules_fixture()
+        rules["teacherRules"]["Teacher B"] = {"maxLessonsPerClassPerDay": 1}
+        rules["gradeSubjectRules"]["5"]["Mathematics"]["latestPeriod"] = 1
+        rules["roomRules"]["-101-"]["capacity"] = 15
+        rules["roomRules"]["-102-"] = copy.deepcopy(rules["roomRules"]["-101-"])
+        rules["supplementalRequirements"] = []
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(len(result["placements"]), 2)
+        self.assertEqual(result["placements"][0]["slot"], result["placements"][1]["slot"])
+        self.assertNotEqual(result["placements"][0]["room"], result["placements"][1]["room"])
+
+    def test_insufficient_allowed_rooms_is_infeasible(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        rules = rules_fixture()
+        rules["roomRules"]["-101-"]["allowedSubjects"] = ["History"]
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "infeasible")
+        self.assertFalse(result["placements"])
+
+    def test_required_pair_can_override_teacher_daily_limit_explicitly(self):
+        export = export_fixture()
+        rules = rules_fixture()
+        rules["gradeSubjectRules"]["5"]["Mathematics"]["minConsecutivePairs"] = 1
+        rules["gradeSubjectRules"]["5"]["Mathematics"]["maxPerDay"] = 2
+        rules["supplementalRequirements"] = []
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "infeasible")
+        rules["exceptions"] = [{"kind": "teacherClassDayMax", "teacher": "Teacher A",
+                                "className": "5A", "limit": 2,
+                                "reason": "A required double period"}]
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(abs(result["placements"][0]["slot"] - result["placements"][1]["slot"]), 1)
+
+    def test_independent_validator_rejects_class_gap_and_room_conflict(self):
+        export = export_fixture()
+        rules = rules_fixture()
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(validate_candidate(job, result["placements"]), [])
+        broken = copy.deepcopy(result["placements"])
+        broken[0]["slot"] = 0
+        broken[1]["slot"] = 2
+        violations = validate_candidate(job, broken)
+        self.assertTrue(any("Class gap" in error for error in violations))
+        broken[1]["slot"] = 0
+        violations = validate_candidate(job, broken)
+        self.assertTrue(any("Room simultaneous-class" in error for error in violations)
+                        or any("Nonparallel" in error for error in violations))
+
+    def test_room_feedback_retries_time_assignment(self):
+        export = export_fixture()
+        export["classes"].append({"id": "c2", "name": "5B", "studentCount": 20})
+        export["teachers"].append({"id": "t2", "name": "Teacher B", "bans": {}})
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        export["lessonRequirements"].append({"id": "req-2", "lessonListId": "list-1",
+            "type": "class", "classOrGroup": "5B", "subject": "Mathematics",
+            "teacher": "Teacher B", "countPerWeek": 1})
+        rules = rules_fixture()
+        rules["teacherRules"]["Teacher B"] = {"maxLessonsPerClassPerDay": 1}
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertNotEqual(result["placements"][0]["slot"], result["placements"][1]["slot"])
+        self.assertEqual(validate_candidate(job, result["placements"]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

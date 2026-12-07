@@ -1,0 +1,91 @@
+# Native draft companion: input contract
+
+This is the first internal contract, not yet a stakeholder deliverable. The
+companion accepts an RSHR JSON export (`ExportData` schema 3.11), a selected
+lesson-list ID, an optional template/technical version ID, and a separate rule
+snapshot. The app does not yet export all the new rule fields, so **the export
+alone is insufficient input**. A later data-model migration will make those
+rules part of the normal app export.
+
+The `inspect` command reports whether those inputs are usable. The
+solver must create occurrences from `lessonRequirements.countPerWeek`, never
+from the occupied grid. Existing grid cells are reconciled with those
+occurrences by requirement ID. Unlinked lessons, surplus placements, and
+missing group links are reported explicitly. Intentionally unlisted lessons
+must be supplied as supplemental requirements; they are not inferred from
+subject names.
+
+## Rule snapshot v1
+
+```json
+{
+  "format": "rshr-draft-rules",
+  "version": 1,
+  "teacherRules": {
+    "Example Teacher": {"maxLessonsPerClassPerDay": 1}
+  },
+  "roomRules": {
+    "-101-": {
+      "capacity": 30,
+      "multiClass": 1,
+      "allowedSubjects": ["Mathematics"],
+      "preferredSubjects": []
+    }
+  },
+  "gradeSubjectRules": {
+    "5": {
+      "Mathematics": {
+        "latestPeriod": 6,
+        "maxPerDay": 2,
+        "minConsecutivePairs": 0
+      }
+    }
+  },
+  "exceptions": [
+    {
+      "kind": "teacherClassDayMax",
+      "teacher": "Example Teacher",
+      "className": "5A",
+      "limit": 2,
+      "reason": "Required consecutive pair"
+    }
+  ],
+  "supplementalRequirements": []
+}
+```
+
+`allowedSubjects: []` means no subject restriction. `capacity: null`
+means no stated capacity limit. An exception changes only the named rule for
+the named teacher and class; it never waives teacher overlap or time bans.
+All limits are positive integers where present. Supplemental requirements
+use the ordinary lesson-requirement fields and may add `allowedDays`.
+
+## Inspection output
+
+`inspect` emits JSON with `status`, `errors`, `warnings`, `stats`, and a
+SHA-256 `sourceFingerprint` of the selected list, its requirements, relevant
+reference data, optional source version, and rule snapshot. It does not
+change either input file. Missing requirements in an unfinished version are
+reported as counts; invalid group links, missing grade-subject rules, or an
+incompatible schema block solving. Every exported teacher and room needs an
+explicit rule entry. An empty grade-subject object explicitly means no
+additional rule for that pair.
+
+## Result contract v1
+
+`solve` writes `rshr-draft-result` version 1 to a new file. It carries the
+source fingerprint, selected list/version IDs, mode, status (`complete`,
+`blocked`, `infeasible`, `unknown`, or `cancelled`), and one room-assigned
+placement per occurrence for a complete result. Each placement identifies
+an occurrence as `requirementId#ordinal`, plus a zero-based 0–39 slot and a
+room short name. The result is independently validated before `complete` is
+reported. `unknown` means the calculation ran out of time or retries; it is
+not proof that no timetable exists. Neither input file is modified, and an
+existing result file is never overwritten.
+
+This is still an internal experimental format. The web app cannot import it
+yet. A separate web import must compare the fingerprint against the current
+list and rule snapshot before creating a version linked to that list. The
+current general file-transfer flow always copies lesson lists and is
+unsuitable for this result. Quality measures, progress, and a verified
+partial result are also still pending.

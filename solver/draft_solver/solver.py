@@ -1,0 +1,262 @@
+"""Native CP-SAT timetable search; input is a compiled, immutable draft job."""
+
+from __future__ import annotations
+
+import re
+import time
+from collections import defaultdict
+from typing import Any
+
+from ortools.sat.python import cp_model
+
+from .preflight import DAYS
+from .validate import validate_candidate
+
+
+def _grade(name: str) -> str | None:
+    match = re.match(r"^\d+", name)
+    return match.group() if match else None
+
+
+def _room_candidates(job: dict[str, Any], occurrence: dict[str, Any]) -> list[str]:
+    people = next((item.get("studentCount") for item in job["classes"]
+                   if item["name"] == occurrence["className"]), None)
+    if occurrence["groupName"] and isinstance(people, int):
+        people = (people + 1) // 2
+    result = []
+    for room in job["rooms"]:
+        code = room["shortName"]
+        rule = job["rules"]["roomRules"][code]
+        if rule["allowedSubjects"] and occurrence["subject"] not in rule["allowedSubjects"]:
+            continue
+        if isinstance(people, int) and isinstance(rule["capacity"], int) and people > rule["capacity"]:
+            continue
+        result.append(code)
+    return result
+
+
+def _time_model(job: dict[str, Any]):
+    model = cp_model.CpModel()
+    occurrences = job["occurrences"]
+    rules = job["rules"]
+    teachers = {item["name"]: item for item in job["teachers"]}
+    groups = {item["name"]: item for item in job["groups"]}
+    own_classes = {item["name"] for item in job["classes"] if not item.get("isPartner")}
+    at = {}
+    by_class_slot = defaultdict(list)
+    by_teacher_slot = defaultdict(list)
+    by_class_subject_slot = defaultdict(list)
+    by_teacher_class = defaultdict(list)
+    by_class_subject = defaultdict(list)
+    on_day = {}
+    movements = []
+
+    for i, lesson in enumerate(occurrences):
+        grade = _grade(lesson["className"])
+        subject_rule = rules["gradeSubjectRules"].get(grade, {}).get(lesson["subject"], {})
+        teachers_here = {name for name in (lesson["teacher"], lesson["teacher2"]) if name}
+        domain = []
+        for slot in ([lesson["oldSlot"]] if lesson["fixed"] else range(40)):
+            day, period = divmod(slot, 8)
+            if DAYS[day] not in lesson["allowedDays"]:
+                continue
+            if subject_rule.get("latestPeriod") is not None and period + 1 > subject_rule["latestPeriod"]:
+                continue
+            if any(period + 1 in teachers[name].get("bans", {}).get(DAYS[day], [])
+                   for name in teachers_here):
+                continue
+            var = model.NewBoolVar(f"o{i}_s{slot}")
+            at[i, slot] = var
+            domain.append(var)
+            by_class_slot[lesson["className"], slot].append((i, var))
+            by_class_subject_slot[lesson["className"], lesson["subject"], slot].append(var)
+            for name in teachers_here:
+                by_teacher_slot[name, slot].append(var)
+        if not domain:
+            return None, None, f"Occurrence {lesson['id']} has no allowed time slot."
+        model.AddExactlyOne(domain)
+        if lesson["oldSlot"] is not None and not lesson["fixed"]:
+            old = at.get((i, lesson["oldSlot"]))
+            if old is not None:
+                model.AddHint(old, 1)
+                movements.append(1 - old)
+        for day in range(5):
+            on_day[i, day] = sum(at[i, slot] for slot in range(day * 8, day * 8 + 8)
+                                 if (i, slot) in at)
+        by_class_subject[lesson["className"], lesson["subject"]].append(i)
+        for teacher in teachers_here:
+            by_teacher_class[teacher, lesson["className"]].append(i)
+
+    occupied = {}
+    for (class_name, slot), entries in by_class_slot.items():
+        for position, (i, vi) in enumerate(entries):
+            for j, vj in entries[position + 1:]:
+                left = occurrences[i]["groupName"]
+                right = occurrences[j]["groupName"]
+                if not (left and right and left != right
+                        and groups[left].get("parallelGroup") == right
+                        and groups[right].get("parallelGroup") == left):
+                    model.AddAtMostOne(vi, vj)
+        presence = model.NewBoolVar(f"c_{class_name}_{slot}")
+        model.AddMaxEquality(presence, [var for _, var in entries])
+        occupied[class_name, slot] = presence
+    for vars_here in by_teacher_slot.values():
+        if len(vars_here) > 1:
+            model.AddAtMostOne(vars_here)
+
+    late_starts = []
+    for class_name in own_classes:
+        for day in range(5):
+            rises = []
+            previous = 0
+            for period in range(8):
+                slot = day * 8 + period
+                current = occupied.get((class_name, slot), 0)
+                rise = model.NewBoolVar(f"rise_{class_name}_{slot}")
+                model.Add(rise >= current - previous)
+                rises.append(rise)
+                previous = current
+            model.Add(sum(rises) <= 1)
+            if any((class_name, day * 8 + p) in occupied for p in range(1, 8)):
+                late = model.NewBoolVar(f"late_{class_name}_{day}")
+                first = occupied.get((class_name, day * 8), 0)
+                later = [occupied.get((class_name, day * 8 + p), 0) for p in range(1, 8)]
+                for present in later:
+                    model.Add(late >= present - first)
+                model.Add(late <= sum(later))
+                model.Add(late + first <= 1)
+                late_starts.append(late)
+
+    exceptions = {(item["teacher"], item["className"]): item["limit"]
+                  for item in rules["exceptions"] if item["kind"] == "teacherClassDayMax"}
+    for (teacher, class_name), ids in by_teacher_class.items():
+        limit = exceptions.get((teacher, class_name),
+                               rules["teacherRules"].get(teacher, {}).get("maxLessonsPerClassPerDay"))
+        if limit is not None:
+            for day in range(5):
+                model.Add(sum(on_day[i, day] for i in ids) <= limit)
+
+    for (class_name, subject), ids in by_class_subject.items():
+        rule = rules["gradeSubjectRules"].get(_grade(class_name), {}).get(subject, {})
+        subject_at = {}
+        for slot in range(40):
+            candidates = by_class_subject_slot.get((class_name, subject, slot), [])
+            if candidates:
+                presence = model.NewBoolVar(f"subject_{class_name}_{subject}_{slot}")
+                model.AddMaxEquality(presence, candidates)
+                subject_at[slot] = presence
+        if rule.get("maxPerDay") is not None:
+            for day in range(5):
+                model.Add(sum(subject_at.get(slot, 0) for slot in range(day * 8, day * 8 + 8))
+                          <= rule["maxPerDay"])
+        if rule.get("minConsecutivePairs"):
+            pairs = []
+            for day in range(5):
+                for period in range(7):
+                    slot = day * 8 + period
+                    if slot not in subject_at or slot + 1 not in subject_at:
+                        continue
+                    pair = model.NewBoolVar(f"pair_{class_name}_{subject}_{slot}")
+                    model.Add(pair <= subject_at[slot])
+                    model.Add(pair <= subject_at[slot + 1])
+                    model.Add(pair >= subject_at[slot] + subject_at[slot + 1] - 1)
+                    pairs.append(pair)
+            model.Add(sum(pairs) >= rule["minConsecutivePairs"])
+
+    model.Minimize(100 * sum(movements) + 10 * sum(late_starts))
+    return model, at, None
+
+
+def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
+    occurrences = job["occurrences"]
+    by_slot = defaultdict(list)
+    for i, slot in chosen.items():
+        by_slot[slot].append(i)
+    rooms = {}
+    for slot, ids in by_slot.items():
+        model = cp_model.CpModel()
+        at = {}
+        by_room = defaultdict(list)
+        preference = []
+        for i in ids:
+            lesson = occurrences[i]
+            candidates = _room_candidates(job, lesson)
+            if lesson["fixed"] and lesson["oldRoom"]:
+                candidates = [room for room in candidates if room == lesson["oldRoom"]]
+            if not candidates:
+                return None, slot, True
+            variables = []
+            for room in candidates:
+                var = model.NewBoolVar(f"r{i}_{room}")
+                at[i, room] = var
+                by_room[room].append((i, var))
+                variables.append(var)
+                if room == lesson["oldRoom"] or lesson["subject"] in job["rules"]["roomRules"][room]["preferredSubjects"]:
+                    preference.append(var)
+            model.AddExactlyOne(variables)
+        for room, entries in by_room.items():
+            rule = job["rules"]["roomRules"][room]
+            by_class = defaultdict(list)
+            for i, var in entries:
+                by_class[occurrences[i]["className"]].append(var)
+            class_uses = []
+            for class_name, variables in by_class.items():
+                used = model.NewBoolVar(f"room_{room}_{slot}_{class_name}")
+                model.AddMaxEquality(used, variables)
+                class_uses.append(used)
+            model.Add(sum(class_uses) <= rule["multiClass"])
+            if rule["capacity"] is not None:
+                class_sizes = {item["name"]: item.get("studentCount") for item in job["classes"]}
+                loads = []
+                for i, var in entries:
+                    size = class_sizes.get(occurrences[i]["className"])
+                    if size is not None:
+                        loads.append(((size + 1) // 2 if occurrences[i]["groupName"] else size) * var)
+                model.Add(sum(loads) <= rule["capacity"])
+        model.Maximize(sum(preference))
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = max(0.1, seconds)
+        solver.parameters.num_search_workers = 4
+        status = solver.Solve(model)
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            return None, slot, status == cp_model.INFEASIBLE
+        rooms.update({i: room for (i, room), var in at.items() if solver.Value(var)})
+    return rooms, None, True
+
+
+def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
+              workers: int = 4, max_room_retries: int = 100) -> dict[str, Any]:
+    """Find a complete, room-assigned timetable or return a truthful non-result."""
+    start = time.monotonic()
+    model, at, error = _time_model(job)
+    if error:
+        return {"status": "infeasible", "reason": error, "placements": []}
+    attempts = 0
+    while attempts < max_room_retries and time.monotonic() - start < max_seconds:
+        attempts += 1
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = max(0.1, max_seconds - (time.monotonic() - start))
+        solver.parameters.num_search_workers = workers
+        status = solver.Solve(model)
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            return {"status": "infeasible" if status == cp_model.INFEASIBLE else "unknown",
+                    "reason": solver.StatusName(status), "placements": [], "attempts": attempts}
+        chosen = {i: slot for (i, slot), var in at.items() if solver.Value(var)}
+        rooms, bad_slot, proven = _assign_rooms(job, chosen, max_seconds - (time.monotonic() - start))
+        if rooms is not None:
+            placements = [{"occurrenceId": job["occurrences"][i]["id"],
+                           "slot": chosen[i], "room": rooms[i]}
+                          for i in range(len(job["occurrences"]))]
+            violations = validate_candidate(job, placements)
+            if violations:
+                return {"status": "unknown", "reason": "Independent validation rejected candidate.",
+                        "violations": violations, "placements": [], "attempts": attempts}
+            return {"status": "complete", "placements": placements,
+                    "attempts": attempts, "elapsedSeconds": round(time.monotonic() - start, 2)}
+        if not proven:
+            return {"status": "unknown", "reason": "Room search reached its time limit.",
+                    "placements": [], "attempts": attempts}
+        blocked = [at[i, bad_slot] for i in chosen if chosen[i] == bad_slot]
+        model.Add(sum(blocked) <= len(blocked) - 1)
+    return {"status": "unknown", "reason": "Time or room-retry limit reached.",
+            "placements": [], "attempts": attempts}

@@ -76,3 +76,10 @@ workload/MULTIUSER.md
 # Misc
 review_start.html
 website/
+
+# Native solver build artifacts
+__pycache__/
+*.pyc
+.venv/
+*.spec
+solver/build/

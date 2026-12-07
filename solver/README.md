@@ -1,0 +1,31 @@
+# Native draft companion (experimental)
+
+This separate command-line program is the first native implementation of
+automatic draft scheduling. It is not yet a Windows deliverable and does not
+modify the RSHR app or its exports. It reads a JSON export, a separately
+prepared rule snapshot (see [CONTRACT.md](CONTRACT.md)), and a selected lesson
+list. It writes any result to a **new** file.
+
+Install for local development with Python 3.11 or newer:
+
+```bash
+python -m pip install -e ./solver
+python -m unittest discover -s solver/tests -v
+python -m draft_solver.cli inspect --export timetable.json --rules rules.json --lesson-list-id LIST_ID
+python -m draft_solver.cli solve --export timetable.json --rules rules.json --lesson-list-id LIST_ID --output draft-result.json --max-seconds 3600
+```
+
+Use `--version-id VERSION_ID` to complete a template or technical schedule.
+The default `preserve` mode locks all existing lessons; `--mode rearrange`
+allows moving existing school lessons while keeping partner classes fixed.
+The solver rejects unlinked lessons, surplus placements, incomplete partner
+classes, missing rules, and broken group links. Supplemental requirements in
+the rule snapshot explicitly cover lessons outside the selected list.
+
+The first solver implements exact coverage, teacher time bans and collisions,
+class gaps, reciprocal parallel groups, teacher daily limits, subject limits
+and required pairs, room eligibility and capacity. It has a configurable
+search time and an independent final validator. Its quality objective is
+preliminary. A result preview, partial-result search, progress updates,
+dedicated web import, Excel rule entry, and Windows packaging remain to be
+built and tested before anyone can use it in the production workflow.
