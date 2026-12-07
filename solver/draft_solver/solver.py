@@ -27,6 +27,8 @@ def _room_candidates(job: dict[str, Any], occurrence: dict[str, Any]) -> list[st
     for room in job["rooms"]:
         code = room["shortName"]
         rule = job["rules"]["roomRules"][code]
+        if rule.get("manualOnly") and not (occurrence["fixed"] and occurrence["oldRoom"] == code):
+            continue
         if rule["allowedSubjects"] and occurrence["subject"] not in rule["allowedSubjects"]:
             continue
         if isinstance(people, int) and isinstance(rule["capacity"], int) and people > rule["capacity"]:
@@ -50,15 +52,19 @@ def _time_model(job: dict[str, Any]):
     by_class_subject = defaultdict(list)
     on_day = {}
     movements = []
+    soft_time_penalties = []
 
     for i, lesson in enumerate(occurrences):
         grade = _grade(lesson["className"])
         subject_rule = rules["gradeSubjectRules"].get(grade, {}).get(lesson["subject"], {})
+        allowed_days = set(lesson["allowedDays"])
+        if subject_rule.get("allowedDays"):
+            allowed_days.intersection_update(subject_rule["allowedDays"])
         teachers_here = {name for name in (lesson["teacher"], lesson["teacher2"]) if name}
         domain = []
         for slot in ([lesson["oldSlot"]] if lesson["fixed"] else range(40)):
             day, period = divmod(slot, 8)
-            if DAYS[day] not in lesson["allowedDays"]:
+            if DAYS[day] not in allowed_days:
                 continue
             if subject_rule.get("latestPeriod") is not None and period + 1 > subject_rule["latestPeriod"]:
                 continue
@@ -70,6 +76,12 @@ def _time_model(job: dict[str, Any]):
             domain.append(var)
             by_class_slot[lesson["className"], slot].append((i, var))
             by_class_subject_slot[lesson["className"], lesson["subject"], slot].append(var)
+            if (subject_rule.get("preferredDays")
+                    and DAYS[day] not in subject_rule["preferredDays"]):
+                soft_time_penalties.append(var)
+            if (subject_rule.get("preferredPeriods")
+                    and period + 1 not in subject_rule["preferredPeriods"]):
+                soft_time_penalties.append(var)
             for name in teachers_here:
                 by_teacher_slot[name, slot].append(var)
         if not domain:
@@ -163,7 +175,8 @@ def _time_model(job: dict[str, Any]):
                     pairs.append(pair)
             model.Add(sum(pairs) >= rule["minConsecutivePairs"])
 
-    model.Minimize(100 * sum(movements) + 10 * sum(late_starts))
+    model.Minimize(100 * sum(movements) + 10 * sum(late_starts)
+                   + sum(soft_time_penalties))
     return model, at, None
 
 

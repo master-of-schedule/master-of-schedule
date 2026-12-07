@@ -39,6 +39,44 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "complete")
         self.assertTrue(all(p["slot"] // 8 != 0 for p in result["placements"]))
 
+    def test_rule_snapshot_bans_override_older_export_bans(self):
+        export = export_fixture()
+        rules = rules_fixture()
+        rules["teacherRules"]["Teacher A"]["bans"] = {"Пн": list(range(1, 9))}
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertTrue(all(p["slot"] // 8 != 0 for p in result["placements"]))
+
+    def test_manual_only_room_retains_fixed_lesson_but_gets_no_new_lesson(self):
+        export = export_fixture()
+        rules = rules_fixture()
+        rules["roomRules"]["-101-"]["manualOnly"] = True
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "infeasible")
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        job, result = solve(export, rules, version_id="version-1")
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["placements"][0]["room"], "-101-")
+
+    def test_grade_rule_allowed_day_is_hard(self):
+        export = export_fixture()
+        rules = rules_fixture()
+        rules["gradeSubjectRules"]["5"]["Mathematics"]["allowedDays"] = ["Пн"]
+        rules["teacherRules"]["Teacher A"]["maxLessonsPerClassPerDay"] = 2
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertTrue(all(p["slot"] // 8 == 0 for p in result["placements"]))
+
+    def test_preferred_day_and_period_guide_an_unconstrained_lesson(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        rules = rules_fixture()
+        rules["gradeSubjectRules"]["5"]["Mathematics"].update(
+            preferredDays=["Вт"], preferredPeriods=[1])
+        job, result = solve(export, rules)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["placements"][0]["slot"], 8)
+
     def test_reciprocal_parallel_groups_can_share_class_slot(self):
         export = export_fixture()
         export["groups"] = [

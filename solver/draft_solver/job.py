@@ -106,7 +106,8 @@ def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: s
         "mode": mode,
         "occurrences": occurrences,
         "reconciliations": reconciliations,
-        "teachers": export["teachers"],
+        "teachers": [{**teacher, "bans": rules["teacherRules"].get(teacher["name"], {}).get(
+            "bans", teacher.get("bans", {}))} for teacher in export["teachers"]],
         "rooms": export["rooms"],
         "classes": export["classes"],
         "groups": export["groups"],

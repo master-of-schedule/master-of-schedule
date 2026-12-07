@@ -21,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="Check a draft job without changing its files")
     solve = commands.add_parser("solve", help="Build a complete draft in a separate result file")
+    prepare = commands.add_parser("prepare-rules", help="Convert rule workbooks to a reviewed snapshot")
+    review = commands.add_parser("review-input", help="Explain source/list differences for review")
     for command in (inspect, solve):
         command.add_argument("--export", type=Path, required=True)
         command.add_argument("--rules", type=Path, required=True)
@@ -31,16 +33,67 @@ def main(argv: list[str] | None = None) -> int:
     solve.add_argument("--reconcile-stale-ids", action="store_true")
     solve.add_argument("--max-seconds", type=float, default=3600)
     solve.add_argument("--workers", type=int, default=4)
+    prepare.add_argument("--export", type=Path, required=True)
+    prepare.add_argument("--teachers", type=Path, required=True)
+    prepare.add_argument("--rooms", type=Path, required=True)
+    prepare.add_argument("--parallels", type=Path, required=True)
+    prepare.add_argument("--policy", type=Path)
+    prepare.add_argument("--output", type=Path, required=True)
+    prepare.add_argument("--review", type=Path, required=True)
+    review.add_argument("--export", type=Path, required=True)
+    review.add_argument("--lesson-list-id", required=True)
+    review.add_argument("--version-id", required=True)
+    review.add_argument("--rule-review", type=Path, required=True)
+    review.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "solve" and (args.max_seconds <= 0 or args.workers <= 0):
         parser.error("--max-seconds and --workers must be positive")
     try:
         export = _load_json(args.export)
-        rules = _load_json(args.rules)
+        rules = _load_json(args.rules) if args.command in ("inspect", "solve") else None
+        policy = _load_json(args.policy) if args.command == "prepare-rules" and args.policy else None
+        rule_review = _load_json(args.rule_review) if args.command == "review-input" else None
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         print(json.dumps({"status": "blocked", "errors": [str(error)]}, ensure_ascii=False),
               file=sys.stderr)
         return 2
+    if args.command == "prepare-rules":
+        from .rules_from_workbooks import WorkbookInputError, prepare_rules
+
+        if args.output == args.review or args.output.exists() or args.review.exists():
+            print("Rule output and review must be two new, different files.", file=sys.stderr)
+            return 2
+        try:
+            prepared = prepare_rules(export, args.teachers, args.rooms, args.parallels,
+                                     policy=policy)
+            with args.output.open("x", encoding="utf-8") as destination:
+                json.dump(prepared["rules"], destination, ensure_ascii=False, indent=2)
+                destination.write("\n")
+            with args.review.open("x", encoding="utf-8") as destination:
+                json.dump(prepared["review"], destination, ensure_ascii=False, indent=2)
+                destination.write("\n")
+        except (WorkbookInputError, OSError, ValueError, KeyError) as error:
+            print(json.dumps({"status": "blocked", "errors": [str(error)]}, ensure_ascii=False),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps({"status": "prepared", "review": prepared["review"]},
+                         ensure_ascii=False))
+        return 0
+    if args.command == "review-input":
+        from .review_input import render_review_markdown, review_source
+
+        try:
+            summary = review_source(export, args.lesson_list_id, args.version_id)
+            with args.output.open("x", encoding="utf-8") as destination:
+                destination.write(render_review_markdown(summary, rule_review))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(json.dumps({"status": "blocked", "errors": [str(error)]}, ensure_ascii=False),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps({"status": "reviewed", "missing": summary["missingCount"],
+                          "surplus": summary["surplusCount"],
+                          "groupIssues": len(summary["groupIssues"])}, ensure_ascii=False))
+        return 0
     if args.command == "inspect":
         result = inspect_export(export, rules, args.lesson_list_id, args.version_id)
     else:

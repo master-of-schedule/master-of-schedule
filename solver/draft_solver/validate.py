@@ -67,12 +67,16 @@ def validate_candidate(job: dict[str, Any], placements: list[dict[str, Any]]) ->
         grade_match = re.match(r"^\d+", class_name)
         grade = grade_match.group() if grade_match else None
         rule = job["rules"]["gradeSubjectRules"].get(grade, {}).get(subject, {})
+        if rule.get("allowedDays") and DAYS[day] not in rule["allowedDays"]:
+            errors.append(f"Subject allowed-day rule violated by {oid}.")
         if rule.get("latestPeriod") is not None and period > rule["latestPeriod"]:
             errors.append(f"Latest-period rule violated by {oid}.")
         if lesson["fixed"] and (slot != lesson["oldSlot"]
                                  or (lesson["oldRoom"] and room != lesson["oldRoom"])):
             errors.append(f"Protected lesson moved: {oid}.")
         room_rule = rooms[room]
+        if room_rule.get("manualOnly") and not (lesson["fixed"] and lesson["oldRoom"] == room):
+            errors.append(f"Manual-only room used for a new lesson: {oid}.")
         if room_rule["allowedSubjects"] and subject not in room_rule["allowedSubjects"]:
             errors.append(f"Room subject rule violated by {oid}.")
         size = classes[class_name].get("studentCount")

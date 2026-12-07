@@ -69,6 +69,16 @@ def validate_rules(rules: Any) -> list[str]:
             continue
         if not _optional_positive_int(value.get("maxLessonsPerClassPerDay")):
             errors.append(f"Invalid class-day limit for teacher {teacher}.")
+        if not _optional_positive_int(value.get("maxLessonsPerDay"), maximum=8):
+            errors.append(f"Invalid advisory daily limit for teacher {teacher}.")
+        for field in ("maxConsecutiveGaps", "maxGapsPerDay"):
+            if not _optional_positive_int(value.get(field), maximum=8, allow_zero=True):
+                errors.append(f"Invalid advisory {field} for teacher {teacher}.")
+        if "bans" in value and (not isinstance(value["bans"], dict) or any(
+                day not in ALL_DAYS or not isinstance(periods, list)
+                or any(not _positive_int(period) or period > 8 for period in periods)
+                for day, periods in value["bans"].items())):
+            errors.append(f"Invalid time bans in rule snapshot for teacher {teacher}.")
     for code, raw in rules["roomRules"].items():
         value = _record(raw)
         if not isinstance(code, str) or not code.strip() or not isinstance(raw, dict):
@@ -81,6 +91,8 @@ def validate_rules(rules: Any) -> list[str]:
         for field in ("allowedSubjects", "preferredSubjects"):
             if not _string_list(value.get(field)):
                 errors.append(f"Invalid {field} list for room {code}.")
+        if "manualOnly" in value and not isinstance(value["manualOnly"], bool):
+            errors.append(f"Invalid manualOnly flag for room {code}.")
     for grade, subjects in rules["gradeSubjectRules"].items():
         if not isinstance(grade, str) or not re.fullmatch(r"\d+", grade) or not isinstance(subjects, dict):
             errors.append("Grade-subject rules must use numeric grade keys and object values.")
@@ -96,6 +108,17 @@ def validate_rules(rules: Any) -> list[str]:
                 errors.append(f"Invalid daily maximum for grade {grade}, subject {subject}.")
             if not _optional_positive_int(value.get("minConsecutivePairs"), allow_zero=True):
                 errors.append(f"Invalid pair minimum for grade {grade}, subject {subject}.")
+            if not _optional_positive_int(value.get("minPerDay"), maximum=8):
+                errors.append(f"Invalid advisory daily minimum for grade {grade}, subject {subject}.")
+            for field in ("preferredDays", "allowedDays"):
+                if field in value and (not _string_list(value[field])
+                                       or (field == "allowedDays" and not value[field])
+                                       or any(day not in DAYS for day in value[field])):
+                    errors.append(f"Invalid {field} for grade {grade}, subject {subject}.")
+            if "preferredPeriods" in value and (not isinstance(value["preferredPeriods"], list)
+                                                or any(not _positive_int(n) or n > 8
+                                                       for n in value["preferredPeriods"])):
+                errors.append(f"Invalid preferred periods for grade {grade}, subject {subject}.")
     for index, raw in enumerate(rules["exceptions"]):
         item = _record(raw)
         if (item.get("kind") != "teacherClassDayMax"
@@ -187,6 +210,19 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
         errors.append("Export rooms have duplicate or invalid short names.")
     if teacher_names - set(rules["teacherRules"]):
         errors.append("Rule snapshot omits one or more exported teachers.")
+    changed_bans = []
+    for item in records["teachers"]:
+        name = item.get("name")
+        snapshot_bans = _record(rules["teacherRules"].get(name)).get("bans")
+        if snapshot_bans is not None:
+            normalized_export = {day: sorted(set(periods)) for day, periods in
+                                 _record(item.get("bans")).items() if isinstance(periods, list) and periods}
+            normalized_snapshot = {day: sorted(set(periods)) for day, periods in
+                                   snapshot_bans.items() if isinstance(periods, list) and periods}
+            if normalized_export != normalized_snapshot:
+                changed_bans.append(name)
+    if changed_bans:
+        warnings.append(f"Rule snapshot changes time bans for {len(changed_bans)} teachers.")
     for item in records["classes"]:
         if not _optional_positive_int(item.get("studentCount")):
             errors.append("A class has an invalid student count.")
@@ -343,6 +379,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
             "groupLinkIssues": group_issues,
             "missingRoomRules": len(missing_room_rules),
             "unruledGradeSubjects": len(unruled),
+            "teachersWithChangedBans": len(changed_bans),
         },
         "sourceFingerprint": _fingerprint(source) if not errors else None,
     }

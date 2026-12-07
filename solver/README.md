@@ -13,6 +13,8 @@ python -m pip install -e ./solver
 python -m unittest discover -s solver/tests -v
 python -m draft_solver.cli inspect --export timetable.json --rules rules.json --lesson-list-id LIST_ID
 python -m draft_solver.cli solve --export timetable.json --rules rules.json --lesson-list-id LIST_ID --output draft-result.json --max-seconds 3600
+python -m draft_solver.cli prepare-rules --export timetable.json --teachers teachers.xlsx --rooms rooms.xlsx --parallels grades.xlsx --output rules.json --review rules-review.json
+python -m draft_solver.cli review-input --export timetable.json --lesson-list-id LIST_ID --version-id VERSION_ID --rule-review rules-review.json --output input-review.md
 ```
 
 Use `--version-id VERSION_ID` to complete a template or technical schedule.
@@ -25,13 +27,24 @@ If inspection shows old IDs with unique exact matches, use
 `--reconcile-stale-ids` to include them. The result records every such mapping.
 Unknown or ambiguous lessons still block the calculation.
 
+`prepare-rules` takes the teacher, room and grade-band spreadsheets in the
+layouts supplied for this feature. It checks all teacher names and room codes
+against the export and reports changed teacher bans, subjects with no extra
+table rule, and rooms marked `нет`. A private optional `--policy policy.json`
+adds approved exceptions or subject-time rules. The generated JSON and review
+contain school data and must stay outside the public repository. `review-input`
+produces a separate human-readable comparison of the selected list with an
+existing template or technical version; it suggests only unique subject and
+teacher transfers and never changes the source.
+
 The first solver implements exact coverage, teacher time bans and collisions,
 class gaps, reciprocal parallel groups, teacher daily limits, subject limits
 and required pairs, room eligibility and capacity. It has a configurable
 search time and an independent final validator. Its quality objective is
-preliminary. A result preview, partial-result search, progress updates,
-dedicated web import, Excel rule entry, and Windows packaging remain to be
-built and tested before anyone can use it in the production workflow.
+preliminary. Advisory teacher limits and gap preferences are stored but not
+yet optimised. A result preview, partial-result search, progress updates,
+dedicated web import, in-app rule storage and editing, and Windows packaging
+verification remain before anyone can use it in the production workflow.
 
 `build_windows.ps1` creates a one-folder PyInstaller build on Windows with
 Python 3.11 in the build environment. It runs the native tests and a synthetic

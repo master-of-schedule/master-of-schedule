@@ -22,14 +22,21 @@ subject names.
   "format": "rshr-draft-rules",
   "version": 1,
   "teacherRules": {
-    "Example Teacher": {"maxLessonsPerClassPerDay": 1}
+    "Example Teacher": {
+      "bans": {"Пн": [2, 3]},
+      "maxLessonsPerClassPerDay": 1,
+      "maxLessonsPerDay": 6,
+      "maxConsecutiveGaps": 2,
+      "maxGapsPerDay": 2
+    }
   },
   "roomRules": {
     "-101-": {
       "capacity": 30,
       "multiClass": 1,
       "allowedSubjects": ["Mathematics"],
-      "preferredSubjects": []
+      "preferredSubjects": [],
+      "manualOnly": false
     }
   },
   "gradeSubjectRules": {
@@ -37,7 +44,10 @@ subject names.
       "Mathematics": {
         "latestPeriod": 6,
         "maxPerDay": 2,
-        "minConsecutivePairs": 0
+        "minConsecutivePairs": 0,
+        "minPerDay": 1,
+        "preferredDays": ["Вт"],
+        "preferredPeriods": [1]
       }
     }
   },
@@ -64,6 +74,20 @@ class/group (resolved through the Groups table), subject, and both teachers
 match exactly one requirement. `inspect` reports that count. `solve` requires
 an explicit `--reconcile-stale-ids` option before applying those matches and
 records each mapping in the result. Ambiguous matches remain blocked.
+
+`prepare-rules` reads the three supplied workbook layouts and emits a rule
+snapshot plus a review file. Blank subject/grade pairs become explicit empty
+rules. Teacher bans from the workbook are included in the snapshot; differences
+from an older RSHR export are reported and the solver uses the snapshot. A
+room marked `нет` in its mandatory-subject column becomes `manualOnly`: existing
+fixed lessons may stay there, but new automatic placements cannot choose it.
+This interpretation remains a stakeholder decision before delivery. The
+separate optional policy file represents approved exceptions and subject-time
+rules; no school names or exceptions are embedded in source code.
+
+Teacher daily and gap limits and grade daily minima are advisory data in the
+snapshot. The current solver scores preferred days and periods, but the other
+advisory limits are not yet part of quality optimisation.
 
 ## Inspection output
 
