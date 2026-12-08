@@ -60,6 +60,8 @@ export function GroupEditModal({ group, onClose }: GroupEditModalProps) {
       (error) => {
         if (error instanceof Error && error.message === 'DUPLICATE_NAME') {
           setNameError('Группа с таким именем уже существует');
+        } else if (error instanceof Error && error.message === 'DUPLICATE_GROUP_INDEX') {
+          setNameError('У этого класса уже есть группа с таким обозначением');
         } else {
           console.error('Failed to save group:', error);
           setNameError('Ошибка сохранения');

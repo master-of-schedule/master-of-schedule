@@ -74,6 +74,20 @@ function deriveGroupIndex(groupName: string): string {
   return groupName.match(/\(([^)]+)\)$/)?.[0] ?? '';
 }
 
+function assertUniqueGroupIndex(
+  requirement: Pick<LessonRequirement, 'type' | 'className' | 'classOrGroup'>,
+  groups: Group[],
+): void {
+  if (requirement.type !== 'group') return;
+  const index = deriveGroupIndex(requirement.classOrGroup);
+  if (!index || groups.some(group =>
+    group.className === (requirement.className ?? getRequirementClassName(requirement)) &&
+    group.index === index && group.name !== requirement.classOrGroup
+  )) {
+    throw new Error('GROUP_NAME_CONFLICT');
+  }
+}
+
 async function upsertGroupForRequirement(
   requirement: LessonRequirement,
   groups: Group[]
@@ -572,6 +586,10 @@ export const useDataStore = create<DataState>((set, get) => ({
     if (get().groups.some(g => g.name === group.name)) {
       throw new Error('DUPLICATE_NAME');
     }
+    if (group.index && get().groups.some(g =>
+      g.className === group.className && g.index === group.index)) {
+      throw new Error('DUPLICATE_GROUP_INDEX');
+    }
     const id = `group-${Date.now()}`;
     const newGroup = { ...group, id };
     await dbAddGroup(newGroup);
@@ -588,6 +606,12 @@ export const useDataStore = create<DataState>((set, get) => ({
 
     const state = get();
     const existing = state.groups.find(g => g.id === id);
+    const updatedClassName = data.className ?? existing?.className;
+    const updatedIndex = data.index ?? existing?.index;
+    if (updatedIndex && state.groups.some(g =>
+      g.id !== id && g.className === updatedClassName && g.index === updatedIndex)) {
+      throw new Error('DUPLICATE_GROUP_INDEX');
+    }
 
     // If name changed, propagate rename to all lesson requirements + version blobs
     if (data.name && existing && data.name !== existing.name) {
@@ -639,9 +663,14 @@ export const useDataStore = create<DataState>((set, get) => ({
 
   // Mutation actions - Lesson Requirements
   addRequirement: async (req) => {
-    const id = await dbAddRequirement(req);
-    const newReq = { ...req, id };
-    const groups = await upsertGroupForRequirement(newReq, get().groups);
+    const currentGroups = get().groups;
+    assertUniqueGroupIndex(req, currentGroups);
+    const { id, newReq, groups } = await db.transaction('rw', [db.lessonRequirements, db.groups], async () => {
+      const id = await dbAddRequirement(req);
+      const newReq = { ...req, id };
+      const groups = await upsertGroupForRequirement(newReq, currentGroups);
+      return { id, newReq, groups };
+    });
     set((state) => ({
       lessonRequirements: [...state.lessonRequirements, newReq],
       groups,
@@ -652,8 +681,12 @@ export const useDataStore = create<DataState>((set, get) => ({
   updateRequirement: async (id, data) => {
     const existing = get().lessonRequirements.find(req => req.id === id);
     const updated = existing ? { ...existing, ...data } : null;
-    await dbUpdateRequirement(id, data);
-    const groups = updated ? await upsertGroupForRequirement(updated, get().groups) : get().groups;
+    const currentGroups = get().groups;
+    if (updated) assertUniqueGroupIndex(updated, currentGroups);
+    const groups = await db.transaction('rw', [db.lessonRequirements, db.groups], async () => {
+      await dbUpdateRequirement(id, data);
+      return updated ? upsertGroupForRequirement(updated, currentGroups) : currentGroups;
+    });
     set((state) => ({
       lessonRequirements: state.lessonRequirements.map((req) =>
         req.id === id ? { ...req, ...data } : req
