@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import re
 from typing import Any
 
 from .reconcile import exact_requirement_match
@@ -14,6 +15,11 @@ def _lesson_word(count: int) -> str:
     if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
         return "урока"
     return "уроков"
+
+
+def _spacing_key(value: str) -> str:
+    """Find likely spacing typos for review only; never use this to link groups."""
+    return re.sub(r"\s+(?=\()", "", value)
 
 
 def review_source(export: dict[str, Any], lesson_list_id: str,
@@ -73,38 +79,32 @@ def review_source(export: dict[str, Any], lesson_list_id: str,
                 group_issues.append({**descriptor,
                                      "requirementPartner": item.get("parallelGroup"),
                                      "groupRecordPresent": bool(group),
+                                     "similarGroupNames": sorted(candidate for candidate in groups
+                                                                  if candidate != name and
+                                                                  _spacing_key(candidate) == _spacing_key(name)),
                                      "groupRecordPartner": group.get("parallelGroup") if group else None,
                                      "partnerRecordPartner": partner.get("parallelGroup") if partner else None,
                                      "declaredPartnerRecordPartner": groups.get(
                                          item.get("parallelGroup"), {}).get("parallelGroup")})
-    transfers = []
-    keys = {(item["subject"], item["teacher"]) for item in missing + surplus}
-    for subject, teacher in keys:
-        outgoing = [item for item in surplus if item["subject"] == subject
-                    and item["teacher"] == teacher and item["type"] == "class"]
-        incoming = [item for item in missing if item["subject"] == subject
-                    and item["teacher"] == teacher and item["type"] == "class"]
-        if (len(outgoing) == len(incoming) == 1
-                and outgoing[0]["difference"] == incoming[0]["difference"]):
-            transfers.append({"subject": subject, "teacher": teacher,
-                              "fromClass": outgoing[0]["classOrGroup"],
-                              "toClass": incoming[0]["classOrGroup"],
-                              "count": incoming[0]["difference"]})
-    return {"lessonListId": lesson_list_id, "versionId": version_id,
+    return {"lessonListId": lesson_list_id, "lessonListName": next(
+                (item.get("name") for item in export["lessonLists"]
+                 if item.get("id") == lesson_list_id), None),
+            "versionId": version_id, "versionName": version.get("name"),
+            "versionType": version.get("type"),
             "requiredOccurrences": sum(item["countPerWeek"] for item in requirements),
             "reconciledCount": len(reconciled), "reconciliations": reconciled,
             "missingCount": sum(item["difference"] for item in missing),
             "missing": missing,
             "surplusCount": sum(item["difference"] for item in surplus),
             "surplus": surplus,
-            "possibleTransfers": sorted(transfers, key=lambda item: (item["subject"],
-                                                                       item["fromClass"])),
             "unmatchedCount": len(unmatched), "unmatched": unmatched,
             "groupIssues": group_issues}
 
 
 def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) -> str:
     lines = ["# Проверка исходных данных для черновика", "",
+             f"Список занятий: {review['lessonListName']}",
+             f"Проверяемая сетка: {review['versionName']} ({review['versionType']})", "",
              f"Требуется занятий: {review['requiredOccurrences']}",
              f"Однозначно сопоставлены старые связи: {review['reconciledCount']}",
              f"Остаётся поставить: {review['missingCount']}",
@@ -126,14 +126,6 @@ def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) 
     for item in review["missing"]:
         lines.append(f"- {item['classOrGroup']} — {item['subject']}, {item['teacher']}: "
                      f"добавить {item['difference']}.")
-    lines.extend(["", "## Возможные переносы между классами", ""])
-    if not review["possibleTransfers"]:
-        lines.append("Однозначных предложений нет.")
-    for item in review["possibleTransfers"]:
-        lines.append(f"- {item['subject']}, {item['teacher']}: "
-                     f"{item['count']} {_lesson_word(item['count'])} "
-                     f"из {item['fromClass']} в {item['toClass']}. "
-                     "Это предположение по совпадению предмета и учителя, не автоматическая правка.")
     lines.extend(["", "## Связи групп", ""])
     if not review["groupIssues"]:
         lines.append("Ошибок нет.")
@@ -144,6 +136,10 @@ def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) 
                      f"пара в таблице групп "
                      f"«{item['groupRecordPartner'] or 'не указана'}», "
                      f"а указанная пара сейчас связана с «{item['declaredPartnerRecordPartner']}».")
+        if item["similarGroupNames"]:
+            lines.append("  - Похожие записи, отличающиеся пробелами: "
+                         + ", ".join(f"«{name}»" for name in item["similarGroupNames"]) + ". "
+                         "Проверьте написание в списке занятий; совпадение не применяется автоматически.")
     lines.extend(["", "## Отличия новых правил от файла РШР", "",
                   f"- Новые запреты затрагивают {len(rule_review['teacherBanChanges'])} учителей "
                   f"и добавляют {rule_review['addedTeacherBanPeriods']} "
@@ -157,19 +153,23 @@ def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) 
                   "пустая запись, для остальных применены отдельно согласованные правила.",
                   f"- Кабинетов с отметкой «нет» в обязательном предмете: "
                   f"{len(rule_review['manualOnlyRooms'])}. "
-                  "Пока они сохраняют уже стоящие занятия, но не выбираются для новых. "
-                  "Толкование нужно подтвердить.",
+                  "Уже стоящие занятия партнёрских классов сохраняются; "
+                  "новые занятия туда не назначаются.",
                   f"- Свободная запись предпочитаемых кабинетов у "
                   f"{len(rule_review.get('unresolvedTeacherRoomPreferences', []))} учителей "
                   "пока сохранена как текст и не влияет на подбор кабинета.", ""])
     for item in rule_review.get("unresolvedTeacherRoomPreferences", []):
         lines.append(f"  - {item['teacher']}: {item['text']}")
-    lines.extend(["",
-                  "## Решение для согласования", "",
-                  "Подтвердить, какие именно лишние занятия убрать из сетки либо исправить "
-                  "их недельное количество в списке. Уточнить правильную пару для указанной "
-                  "группы. Новые запреты учителей нужно перенести в данные РШР перед принятием "
-                  "результата. Для кабинетов с «нет» подтвердить, что составитель не должен "
-                  "выбирать их для новых занятий. Уточнить свободные записи кабинетов "
-                  "до оптимизации предпочтений.", ""])
+    decisions = ["Список занятий задаёт точное количество уроков каждого класса."]
+    if review["surplusCount"]:
+        decisions.append("Если брать проверяемую сетку за исходную, выбрать, какие конкретно "
+                         "лишние уроки убрать; недостающие составитель добавит по списку.")
+    if review["groupIssues"]:
+        decisions.append("Исправить точные названия групп в данных РШР.")
+    if rule_review["teacherBanChanges"]:
+        decisions.append("Новые запреты учителей нужно перенести в данные РШР "
+                         "перед принятием результата.")
+    if rule_review.get("unresolvedTeacherRoomPreferences"):
+        decisions.append("Уточнить свободные записи кабинетов до оптимизации предпочтений.")
+    lines.extend(["", "## Решение для согласования", "", " ".join(decisions), ""])
     return "\n".join(lines)

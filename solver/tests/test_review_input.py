@@ -32,7 +32,7 @@ class InputReviewTests(unittest.TestCase):
         self.assertEqual(len(report["groupIssues"]), 1)
         self.assertFalse(report["groupIssues"][0]["groupRecordPresent"])
 
-    def test_suggests_only_unique_subject_teacher_transfer(self):
+    def test_same_subject_teacher_does_not_imply_cross_class_transfer(self):
         export = export_fixture()
         export["classes"].append({"id": "class-2", "name": "5B"})
         export["lessonRequirements"].append({"id": "req-2", "lessonListId": "list-1",
@@ -46,8 +46,26 @@ class InputReviewTests(unittest.TestCase):
         report = review_source(export, "list-1", "version-1")
         self.assertEqual(report["surplusCount"], 1)
         self.assertEqual(report["missingCount"], 1)
-        self.assertEqual(report["possibleTransfers"][0]["fromClass"], "5A")
-        self.assertEqual(report["possibleTransfers"][0]["toClass"], "5B")
+        self.assertNotIn("possibleTransfers", report)
+        rendered = render_review_markdown(report, {"teacherBanChanges": [],
+            "addedTeacherBanPeriods": 0, "removedTeacherBanPeriods": 0,
+            "gradeSubjectsWithoutTableRules": 0, "gradeSubjectsStillEmpty": 0,
+            "manualOnlyRooms": []})
+        self.assertIn("Проверяемая сетка:", rendered)
+        self.assertIn("Список занятий задаёт точное количество", rendered)
+        self.assertNotIn("из 5A в 5B", rendered)
+
+    def test_reports_near_group_name_without_linking_it(self):
+        export = export_fixture()
+        export["groups"] = [{"id": "group-a", "name": "5A (A)",
+                             "className": "5A", "parallelGroup": "5A (B)"},
+                            {"id": "group-b", "name": "5A (B)",
+                             "className": "5A", "parallelGroup": "5A (A)"}]
+        export["lessonRequirements"][0].update(type="group", classOrGroup="5A(A)",
+                                                parallelGroup="5A (B)")
+        report = review_source(export, "list-1", "version-1")
+        self.assertEqual(report["groupIssues"][0]["similarGroupNames"], ["5A (A)"])
+        self.assertEqual(report["missingCount"], 1)
 
     def test_markdown_names_decisions_without_modifying_input(self):
         review = review_source(export_fixture(), "list-1", "version-1")
@@ -57,7 +75,8 @@ class InputReviewTests(unittest.TestCase):
                  "manualOnlyRooms": []}
         text = render_review_markdown(review, rules)
         self.assertIn("Занятия, которые составитель должен добавить", text)
-        self.assertIn("Уточнить правильную пару", text)
+        self.assertIn("Список занятий задаёт точное количество", text)
+        self.assertNotIn("Исправить точные названия групп", text)
 
     def test_cli_writes_review_to_new_file(self):
         with tempfile.TemporaryDirectory() as temporary:
