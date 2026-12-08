@@ -10,6 +10,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from .preflight import DAYS
+from .quality import polish_teacher_gaps
 from .validate import validate_candidate
 
 
@@ -268,7 +269,9 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
             if violations:
                 return {"status": "unknown", "reason": "Independent validation rejected candidate.",
                         "violations": violations, "placements": [], "attempts": attempts}
-            return {"status": "complete", "placements": placements,
+            placements, quality = polish_teacher_gaps(
+                job, placements, max_seconds=min(60, max_seconds), max_extra_moves=10)
+            return {"status": "complete", "placements": placements, "quality": quality,
                     "attempts": attempts, "elapsedSeconds": round(time.monotonic() - start, 2)}
         if not proven:
             return {"status": "unknown", "reason": "Room search reached its time limit.",
