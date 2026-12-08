@@ -115,6 +115,20 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["stats"]["missingRoomRules"], 1)
 
+    def test_active_own_class_needs_count_when_room_capacity_is_limited(self):
+        export = export_fixture()
+        export["classes"][0].pop("studentCount")
+        result = inspect_export(export, rules_fixture(), "list-1", "version-1")
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["stats"]["activeOwnClassesWithoutStudentCount"], 1)
+        self.assertTrue(any("room capacities cannot be enforced" in error
+                            for error in result["errors"]))
+
+        export["classes"][0]["isPartner"] = True
+        partner_result = inspect_export(export, rules_fixture(), "list-1", "version-1")
+        self.assertEqual(partner_result["stats"]["activeOwnClassesWithoutStudentCount"], 0)
+        self.assertEqual(partner_result["status"], "ready")
+
     def test_invalid_rule_limits_and_unversioned_rules_block(self):
         rules = rules_fixture()
         rules["version"] = 2

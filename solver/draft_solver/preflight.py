@@ -247,6 +247,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
     unruled: set[tuple[str, str]] = set()
     required = 0
     group_issues = 0
+    active_classes: set[str] = set()
     for item in requirements + supplemental:
         rid = item.get("id")
         count = item.get("countPerWeek")
@@ -280,6 +281,8 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
         else:
             errors.append(f"Requirement {rid} has an unknown lesson type.")
             class_name = None
+        if isinstance(class_name, str) and count > 0:
+            active_classes.add(class_name)
         if not isinstance(item.get("subject"), str) or not item["subject"].strip():
             errors.append(f"Requirement {rid} has no subject.")
         teacher = item.get("teacher")
@@ -300,6 +303,15 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
         errors.append(f"Rule snapshot omits {len(missing_room_rules)} exported rooms.")
     if unruled:
         errors.append(f"Rule snapshot has no explicit entry for {len(unruled)} grade-subject pairs.")
+    capacity_limited_rooms = any(_record(rule).get("capacity") is not None
+                                 for rule in rules["roomRules"].values())
+    missing_own_class_counts = sorted(item["name"] for item in records["classes"]
+                                      if item.get("name") in active_classes
+                                      and not item.get("isPartner")
+                                      and item.get("studentCount") is None)
+    if capacity_limited_rooms and missing_own_class_counts:
+        errors.append(f"{len(missing_own_class_counts)} active own classes lack student counts; "
+                      "room capacities cannot be enforced.")
 
     placed = Counter()
     unlinked = 0
@@ -420,6 +432,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
             "unmatchedUnlinkedLessons": unlinked - reconcilable,
             "groupLinkIssues": group_issues,
             "missingRoomRules": len(missing_room_rules),
+            "activeOwnClassesWithoutStudentCount": len(missing_own_class_counts),
             "unruledGradeSubjects": len(unruled),
             "teachersWithChangedBans": len(changed_bans),
         },

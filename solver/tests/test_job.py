@@ -46,7 +46,7 @@ class JobTests(unittest.TestCase):
 
     def test_existing_id_for_another_class_is_not_trusted(self):
         export = export_fixture()
-        export["classes"].append({"id": "class-2", "name": "5B"})
+        export["classes"].append({"id": "class-2", "name": "5B", "studentCount": 20})
         export["lessonRequirements"].append({"id": "req-2", "lessonListId": "list-1",
             "type": "class", "classOrGroup": "5B", "subject": "Mathematics",
             "teacher": "Teacher A", "countPerWeek": 1})
