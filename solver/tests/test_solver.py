@@ -32,6 +32,20 @@ class SolverTests(unittest.TestCase):
         anchored = next(p for p in result["placements"] if p["occurrenceId"] == "req-1#1")
         self.assertEqual((anchored["slot"], anchored["room"]), (0, "-101-"))
 
+    def test_existing_room_outranks_another_room_preferred_for_subject(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        export["rooms"].append({"id": "room-2", "shortName": "-102-",
+                                "capacity": 30, "multiClass": 1})
+        rules = rules_fixture()
+        rules["roomRules"]["-102-"] = {"capacity": 30, "multiClass": 1,
+            "allowedSubjects": ["Mathematics"], "preferredSubjects": ["Mathematics"]}
+
+        job, result = solve(export, rules, version_id="version-1", mode="rearrange")
+
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["placements"][0]["room"], "-101-")
+
     def test_teacher_ban_blocks_monday_placement(self):
         export = export_fixture()
         export["teachers"][0]["bans"] = {"Пн": list(range(1, 9))}

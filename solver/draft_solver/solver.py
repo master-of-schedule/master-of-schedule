@@ -190,7 +190,8 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
         model = cp_model.CpModel()
         at = {}
         by_room = defaultdict(list)
-        preference = []
+        retained_rooms = []
+        subject_preferences = []
         for i in ids:
             lesson = occurrences[i]
             candidates = _room_candidates(job, lesson)
@@ -204,8 +205,10 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
                 at[i, room] = var
                 by_room[room].append((i, var))
                 variables.append(var)
-                if room == lesson["oldRoom"] or lesson["subject"] in job["rules"]["roomRules"][room]["preferredSubjects"]:
-                    preference.append(var)
+                if room == lesson["oldRoom"]:
+                    retained_rooms.append(var)
+                if lesson["subject"] in job["rules"]["roomRules"][room]["preferredSubjects"]:
+                    subject_preferences.append(var)
             model.AddExactlyOne(variables)
         for room, entries in by_room.items():
             rule = job["rules"]["roomRules"][room]
@@ -226,7 +229,8 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
                     if size is not None:
                         loads.append(((size + 1) // 2 if occurrences[i]["groupName"] else size) * var)
                 model.Add(sum(loads) <= rule["capacity"])
-        model.Maximize(sum(preference))
+        # One retained room outweighs every subject preference in this slot.
+        model.Maximize((len(ids) + 1) * sum(retained_rooms) + sum(subject_preferences))
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = max(0.1, seconds)
         solver.parameters.num_search_workers = 4
