@@ -78,6 +78,36 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["stats"]["groupLinkIssues"], 1)
 
+    def test_fixed_partner_lesson_in_teacher_ban_blocks_before_search(self):
+        export = export_fixture()
+        export["classes"][0]["isPartner"] = True
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        rules = rules_fixture()
+        rules["teacherRules"]["Teacher A"]["bans"] = {"Пн": [1]}
+        result = inspect_export(export, rules, "list-1", "version-1")
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["stats"]["fixedPartnerTimeConflicts"], 1)
+        self.assertTrue(any("teacher Teacher A's time ban" in error
+                            for error in result["errors"]))
+
+    def test_fixed_partner_lesson_respects_subject_day_and_period_limits(self):
+        export = export_fixture()
+        export["classes"][0]["isPartner"] = True
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        rules = rules_fixture()
+        subject_rule = rules["gradeSubjectRules"]["5"]["Mathematics"]
+        subject_rule["allowedDays"] = ["Вт"]
+        day_result = inspect_export(export, rules, "list-1", "version-1")
+        self.assertEqual(day_result["stats"]["fixedPartnerTimeConflicts"], 1)
+        self.assertTrue(any("subject day limit" in error for error in day_result["errors"]))
+
+        subject_rule["allowedDays"] = ["Пн"]
+        export["scheduleVersions"][0]["schedule"]["5A"]["Пн"]["7"] = (
+            export["scheduleVersions"][0]["schedule"]["5A"]["Пн"].pop("1"))
+        period_result = inspect_export(export, rules, "list-1", "version-1")
+        self.assertEqual(period_result["stats"]["fixedPartnerTimeConflicts"], 1)
+        self.assertTrue(any("subject period limit" in error for error in period_result["errors"]))
+
     def test_missing_room_rule_blocks_instead_of_weakening_constraints(self):
         rules = rules_fixture()
         rules["roomRules"] = {}

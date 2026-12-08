@@ -199,10 +199,14 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
         errors.append("Selected and supplemental requirements contain duplicate IDs.")
     classes = {item.get("name") for item in records["classes"]
                if isinstance(item.get("name"), str)}
+    partner_classes = {item.get("name") for item in records["classes"]
+                       if item.get("isPartner") and isinstance(item.get("name"), str)}
     groups = {item.get("name"): item for item in records["groups"]
               if isinstance(item.get("name"), str)}
     teacher_names = {item.get("name") for item in records["teachers"]
                      if isinstance(item.get("name"), str)}
+    teachers_by_name = {item["name"]: item for item in records["teachers"]
+                        if isinstance(item.get("name"), str)}
     for field, names in (("classes", classes), ("groups", set(groups)),
                          ("teachers", teacher_names)):
         if len(names) != len(records[field]):
@@ -303,6 +307,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
     wrongly_linked = 0
     duplicate_lesson_ids = set()
     seen_lesson_ids = set()
+    fixed_partner_time_conflicts = 0
     if version:
         schedule = _record(version.get("schedule"))
         if not isinstance(version.get("schedule"), dict):
@@ -330,6 +335,32 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
                         if lesson_id in seen_lesson_ids:
                             duplicate_lesson_ids.add(lesson_id)
                         seen_lesson_ids.add(lesson_id)
+                        if class_name in partner_classes:
+                            period_number = int(period)
+                            grade = re.match(r"^\d+", class_name)
+                            subject_rule = _record(_record(rule_grades.get(
+                                grade.group() if grade else None)).get(lesson.get("subject")))
+                            if (subject_rule.get("allowedDays")
+                                    and day not in subject_rule["allowedDays"]):
+                                fixed_partner_time_conflicts += 1
+                                errors.append(f"Fixed partner lesson {lesson_id} in {class_name}, "
+                                              f"{day} period {period_number} violates a subject day limit.")
+                            if (subject_rule.get("latestPeriod") is not None
+                                    and period_number > subject_rule["latestPeriod"]):
+                                fixed_partner_time_conflicts += 1
+                                errors.append(f"Fixed partner lesson {lesson_id} in {class_name}, "
+                                              f"{day} period {period_number} violates a subject period limit.")
+                            for teacher_name in {name for name in
+                                                 (lesson.get("teacher"), lesson.get("teacher2"))
+                                                 if isinstance(name, str) and name}:
+                                teacher_rule = _record(rules["teacherRules"].get(teacher_name))
+                                teacher = teachers_by_name.get(teacher_name, {})
+                                bans = _record(teacher_rule.get("bans", teacher.get("bans")))
+                                if period_number in bans.get(day, []):
+                                    fixed_partner_time_conflicts += 1
+                                    errors.append(f"Fixed partner lesson {lesson_id} in {class_name}, "
+                                                  f"{day} period {period_number} violates "
+                                                  f"teacher {teacher_name}'s time ban.")
                         rid = lesson.get("requirementId")
                         if (isinstance(rid, str) and rid in requirement_by_id
                                 and requirement_matches_lesson(class_name, lesson,
@@ -384,6 +415,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
             "surplusOccurrences": surplus,
             "unlinkedPlacedLessons": unlinked,
             "wronglyLinkedPlacedLessons": wrongly_linked,
+            "fixedPartnerTimeConflicts": fixed_partner_time_conflicts,
             "exactlyReconcilableLessons": reconcilable,
             "unmatchedUnlinkedLessons": unlinked - reconcilable,
             "groupLinkIssues": group_issues,
