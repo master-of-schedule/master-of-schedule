@@ -44,6 +44,25 @@ class JobTests(unittest.TestCase):
         self.assertEqual(job["reconciliations"][0]["requirementId"], "req-1")
         self.assertEqual(job["occurrences"][0]["oldSlot"], 0)
 
+    def test_existing_id_for_another_class_is_not_trusted(self):
+        export = export_fixture()
+        export["classes"].append({"id": "class-2", "name": "5B"})
+        export["lessonRequirements"].append({"id": "req-2", "lessonListId": "list-1",
+            "type": "class", "classOrGroup": "5B", "subject": "Mathematics",
+            "teacher": "Teacher A", "countPerWeek": 1})
+        lesson = export["scheduleVersions"][0]["schedule"]["5A"]["Пн"]["1"]["lessons"][0]
+        lesson["requirementId"] = "req-2"
+        inspection = inspect_export(export, rules_fixture(), "list-1", "version-1")
+        self.assertEqual(inspection["stats"]["wronglyLinkedPlacedLessons"], 1)
+        self.assertEqual(inspection["stats"]["exactlyReconcilableLessons"], 1)
+        with self.assertRaisesRegex(JobInputError, "disagrees"):
+            compile_job(export, rules_fixture(), "list-1", "version-1")
+        job = compile_job(export, rules_fixture(), "list-1", "version-1",
+                          reconcile_stale_ids=True)
+        self.assertEqual(job["reconciliations"][0]["oldRequirementId"], "req-2")
+        self.assertEqual(job["reconciliations"][0]["requirementId"], "req-1")
+        self.assertEqual(job["occurrences"][0]["oldSlot"], 0)
+
     def test_ambiguous_stale_id_is_not_guessed(self):
         export = export_fixture()
         lesson = export["scheduleVersions"][0]["schedule"]["5A"]["Пн"]["1"]["lessons"][0]

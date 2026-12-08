@@ -55,6 +55,26 @@ class InputReviewTests(unittest.TestCase):
         self.assertIn("Список занятий задаёт точное количество", rendered)
         self.assertNotIn("из 5A в 5B", rendered)
 
+    def test_existing_but_cross_class_requirement_ids_are_reconciled_by_details(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        export["classes"].append({"id": "class-2", "name": "5B"})
+        export["lessonRequirements"].append({"id": "req-2", "lessonListId": "list-1",
+            "type": "class", "classOrGroup": "5B", "subject": "Mathematics",
+            "teacher": "Teacher A", "countPerWeek": 1})
+        schedule = export["scheduleVersions"][0]["schedule"]
+        schedule["5A"]["Пн"]["1"]["lessons"][0]["requirementId"] = "req-2"
+        schedule["5B"] = {"Вт": {"1": {"lessons": [{"id": "lesson-2",
+            "requirementId": "req-1", "subject": "Mathematics",
+            "teacher": "Teacher A", "room": "-101-"}]}}}
+        report = review_source(export, "list-1", "version-1")
+        self.assertEqual(report["reconciledCount"], 2)
+        self.assertEqual(report["invalidSelectedIdCount"], 2)
+        self.assertEqual((report["missingCount"], report["surplusCount"],
+                          report["unmatchedCount"]), (0, 0, 0))
+        self.assertEqual({entry["requirementId"] for entry in report["reconciliations"]},
+                         {"req-1", "req-2"})
+
     def test_reports_near_group_name_without_linking_it(self):
         export = export_fixture()
         export["groups"] = [{"id": "group-a", "name": "5A (A)",
@@ -65,7 +85,7 @@ class InputReviewTests(unittest.TestCase):
                                                 parallelGroup="5A (B)")
         report = review_source(export, "list-1", "version-1")
         self.assertEqual(report["groupIssues"][0]["similarGroupNames"], ["5A (A)"])
-        self.assertEqual(report["missingCount"], 1)
+        self.assertEqual(report["missingCount"], 2)
 
     def test_markdown_names_decisions_without_modifying_input(self):
         review = review_source(export_fixture(), "list-1", "version-1")
@@ -74,7 +94,7 @@ class InputReviewTests(unittest.TestCase):
                  "gradeSubjectsStillEmpty": 0,
                  "manualOnlyRooms": []}
         text = render_review_markdown(review, rules)
-        self.assertIn("Занятия, которые составитель должен добавить", text)
+        self.assertIn("Занятия без подтверждённой постановки", text)
         self.assertIn("Список занятий задаёт точное количество", text)
         self.assertNotIn("Исправить точные названия групп", text)
 
@@ -94,7 +114,7 @@ class InputReviewTests(unittest.TestCase):
                     "--version-id", "version-1", "--rule-review", str(rule_review),
                     "--output", str(output)]
             self.assertEqual(main(args), 0)
-            self.assertIn("добавить 1", output.read_text(encoding="utf-8"))
+            self.assertIn("разница 1", output.read_text(encoding="utf-8"))
             self.assertEqual(main(args), 2)
 
 

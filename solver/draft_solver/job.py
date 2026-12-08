@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from .preflight import DAYS, inspect_export
-from .reconcile import exact_requirement_match
+from .reconcile import exact_requirement_match, requirement_matches_lesson
 
 
 class JobInputError(ValueError):
@@ -49,6 +49,11 @@ def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: s
     unlinked = 0
     for class_name, slot, lesson in _placed_lessons(version):
         requirement = requirement_by_id.get(lesson["requirementId"])
+        if requirement is not None and not requirement_matches_lesson(
+                class_name, lesson, requirement, export["groups"]):
+            if not reconcile_stale_ids:
+                raise JobInputError(f"Placed lesson {lesson['id']} disagrees with its requirement.")
+            requirement = None
         if requirement is None and reconcile_stale_ids:
             matched_id = exact_requirement_match(class_name, lesson, requirements,
                                                  export["groups"])

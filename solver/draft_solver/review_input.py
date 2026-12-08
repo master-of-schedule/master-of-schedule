@@ -6,15 +6,15 @@ from collections import defaultdict
 import re
 from typing import Any
 
-from .reconcile import exact_requirement_match
+from .reconcile import exact_requirement_match, requirement_matches_lesson
 
 
-def _lesson_word(count: int) -> str:
+def _period_word(count: int) -> str:
     if count % 10 == 1 and count % 100 != 11:
-        return "урок"
+        return "учебный период"
     if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
-        return "урока"
-    return "уроков"
+        return "учебных периода"
+    return "учебных периодов"
 
 
 def _spacing_key(value: str) -> str:
@@ -37,23 +37,35 @@ def review_source(export: dict[str, Any], lesson_list_id: str,
     placed = defaultdict(list)
     reconciled = []
     unmatched = []
+    invalid_selected_ids = []
     for class_name, days in version["schedule"].items():
         for day, periods in days.items():
             for period, cell in periods.items():
                 for lesson in cell.get("lessons", []):
-                    rid = lesson.get("requirementId")
+                    original_rid = lesson.get("requirementId")
+                    rid = original_rid
                     recovered = False
-                    if rid not in selected:
+                    invalid_selected = rid in selected and not requirement_matches_lesson(
+                        class_name, lesson, selected[rid], export["groups"])
+                    if rid not in selected or invalid_selected:
                         rid = exact_requirement_match(class_name, lesson, requirements, export["groups"])
                         recovered = bool(rid)
                     entry = {"sourceLessonId": lesson.get("id"), "className": class_name,
                              "day": day, "period": int(period), "room": lesson.get("room")}
+                    if invalid_selected:
+                        invalid_selected_ids.append({**entry, "oldRequirementId": original_rid,
+                                                     "oldRequirementClassOrGroup": selected[
+                                                         original_rid]["classOrGroup"],
+                                                     "matchedRequirementId": rid,
+                                                     "matchedRequirementClassOrGroup": selected[
+                                                         rid]["classOrGroup"] if rid else None})
                     if rid is None:
                         unmatched.append(entry)
                     else:
                         placed[rid].append(entry)
                         if recovered:
                             reconciled.append({"sourceLessonId": lesson.get("id"),
+                                               "oldRequirementId": original_rid,
                                                "requirementId": rid})
     missing = []
     surplus = []
@@ -93,6 +105,8 @@ def review_source(export: dict[str, Any], lesson_list_id: str,
             "versionType": version.get("type"),
             "requiredOccurrences": sum(item["countPerWeek"] for item in requirements),
             "reconciledCount": len(reconciled), "reconciliations": reconciled,
+            "invalidSelectedIdCount": len(invalid_selected_ids),
+            "invalidSelectedIds": invalid_selected_ids,
             "missingCount": sum(item["difference"] for item in missing),
             "missing": missing,
             "surplusCount": sum(item["difference"] for item in surplus),
@@ -106,12 +120,21 @@ def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) 
              f"Список занятий: {review['lessonListName']}",
              f"Проверяемая сетка: {review['versionName']} ({review['versionType']})", "",
              f"Требуется занятий: {review['requiredOccurrences']}",
-             f"Однозначно сопоставлены старые связи: {review['reconciledCount']}",
-             f"Остаётся поставить: {review['missingCount']}",
+             f"Однозначно восстановлены связи: {review['reconciledCount']}",
+             f"Ссылок, не совпадающих с содержимым урока: {review['invalidSelectedIdCount']}",
+             f"Пока не сопоставлены с исходной сеткой: {review['missingCount']}",
              f"Сверх списка: {review['surplusCount']}",
              f"Без соответствия списку: {review['unmatchedCount']}",
              f"Неверных связей групп: {len(review['groupIssues'])}", "",
-             "## Занятия сверх списка", ""]
+             "## Некорректные сохранённые ссылки уроков", ""]
+    if not review["invalidSelectedIds"]:
+        lines.append("Нет.")
+    for item in review["invalidSelectedIds"]:
+        target = item["matchedRequirementClassOrGroup"] or "точного совпадения пока нет"
+        lines.append(f"- {item['className']}, {item['day']}, урок {item['period']}: "
+                     f"ссылка на «{item['oldRequirementClassOrGroup']}», "
+                     f"по содержимому — «{target}».")
+    lines.extend(["", "## Занятия сверх списка", ""])
     if not review["surplus"]:
         lines.append("Нет.")
     for item in review["surplus"]:
@@ -120,12 +143,13 @@ def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) 
         for lesson in item["placements"]:
             lines.append(f"  - {lesson['day']}, урок {lesson['period']}, "
                          f"кабинет {lesson['room']}; ID {lesson['sourceLessonId']}")
-    lines.extend(["", "## Занятия, которые составитель должен добавить", ""])
+    lines.extend(["", "## Занятия без подтверждённой постановки", ""])
     if not review["missing"]:
         lines.append("Нет.")
     for item in review["missing"]:
         lines.append(f"- {item['classOrGroup']} — {item['subject']}, {item['teacher']}: "
-                     f"добавить {item['difference']}.")
+                     f"по списку {item['required']}, подтверждено {item['placed']}; "
+                     f"разница {item['difference']}. Сначала проверить ссылки и названия групп.")
     lines.extend(["", "## Связи групп", ""])
     if not review["groupIssues"]:
         lines.append("Ошибок нет.")
@@ -143,7 +167,7 @@ def render_review_markdown(review: dict[str, Any], rule_review: dict[str, Any]) 
     lines.extend(["", "## Отличия новых правил от файла РШР", "",
                   f"- Новые запреты затрагивают {len(rule_review['teacherBanChanges'])} учителей "
                   f"и добавляют {rule_review['addedTeacherBanPeriods']} "
-                  f"{_lesson_word(rule_review['addedTeacherBanPeriods'])}; "
+                  f"{_period_word(rule_review['addedTeacherBanPeriods'])}; "
                   f"снимают {rule_review['removedTeacherBanPeriods']}.",
                   "- Учителя с изменёнными запретами: "
                   + ", ".join(rule_review["teacherBanChanges"]).rstrip(".") + ".",

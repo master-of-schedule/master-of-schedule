@@ -8,7 +8,7 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
-from .reconcile import exact_requirement_match
+from .reconcile import exact_requirement_match, requirement_matches_lesson
 
 EXPORT_SCHEMA_VERSION = "3.11"
 RULE_FORMAT = "rshr-draft-rules"
@@ -193,6 +193,8 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
     supplemental = _records(rules["supplementalRequirements"])
     requirement_ids = [item.get("id") for item in requirements + supplemental
                        if isinstance(item.get("id"), str)]
+    requirement_by_id = {item["id"]: item for item in requirements + supplemental
+                         if isinstance(item.get("id"), str)}
     if len(set(requirement_ids)) != len(requirement_ids):
         errors.append("Selected and supplemental requirements contain duplicate IDs.")
     classes = {item.get("name") for item in records["classes"]
@@ -298,6 +300,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
     placed = Counter()
     unlinked = 0
     reconcilable = 0
+    wrongly_linked = 0
     duplicate_lesson_ids = set()
     seen_lesson_ids = set()
     if version:
@@ -328,10 +331,14 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
                             duplicate_lesson_ids.add(lesson_id)
                         seen_lesson_ids.add(lesson_id)
                         rid = lesson.get("requirementId")
-                        if isinstance(rid, str) and rid in requirement_ids:
+                        if (isinstance(rid, str) and rid in requirement_by_id
+                                and requirement_matches_lesson(class_name, lesson,
+                                    requirement_by_id[rid], records["groups"])):
                             placed[rid] += 1
                         else:
                             unlinked += 1
+                            if isinstance(rid, str) and rid in requirement_by_id:
+                                wrongly_linked += 1
                             if exact_requirement_match(class_name, lesson,
                                                        requirements + supplemental,
                                                        records["groups"]):
@@ -348,8 +355,10 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
                   and isinstance(item.get("id"), str))
     if surplus:
         warnings.append(f"Source version has {surplus} placements beyond weekly requirements.")
-    if unlinked:
-        warnings.append(f"Source version has {unlinked} lessons outside the selected list.")
+    if unlinked > wrongly_linked:
+        warnings.append(f"Source version has {unlinked - wrongly_linked} lessons outside the selected list.")
+    if wrongly_linked:
+        warnings.append(f"{wrongly_linked} source lessons point to a selected-list requirement with different lesson details.")
     if reconcilable:
         warnings.append(f"{reconcilable} old links have one exact selected-list match; review before reconciling.")
 
@@ -374,6 +383,7 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
             "missingOccurrences": missing,
             "surplusOccurrences": surplus,
             "unlinkedPlacedLessons": unlinked,
+            "wronglyLinkedPlacedLessons": wrongly_linked,
             "exactlyReconcilableLessons": reconcilable,
             "unmatchedUnlinkedLessons": unlinked - reconcilable,
             "groupLinkIssues": group_issues,

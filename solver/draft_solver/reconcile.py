@@ -39,6 +39,15 @@ def _lesson_key(class_name: str, lesson: dict[str, Any],
             lesson.get("teacher2"))
 
 
+def requirement_matches_lesson(class_name: str, lesson: dict[str, Any],
+                               requirement: dict[str, Any],
+                               groups: list[dict[str, Any]]) -> bool:
+    """Check the meaning of an existing ID against the actual scheduled lesson."""
+    group_map = {item["name"]: item for item in groups}
+    lesson_key = _lesson_key(class_name, lesson, group_map)
+    return lesson_key is not None and lesson_key == _requirement_key(requirement, group_map)
+
+
 def exact_requirement_match(class_name: str, lesson: dict[str, Any],
                             requirements: list[dict[str, Any]],
                             groups: list[dict[str, Any]]) -> str | None:
