@@ -451,4 +451,19 @@ describe('cascadeGroupRenameInVersions', () => {
     const upd = getVersionUpdate();
     expect(upd.schedule['10а']['Пн'][1].lessons[0].group).toBe('(д)'); // unchanged
   });
+
+  it('renames a full group name even when only spacing changes', async () => {
+    setVersions([makeVersion({
+      schedule: {
+        '6-е': {
+          Пн: { 1: { lessons: [{ id: 'l-1', requirementId: 'r-1', subject: 'Труд',
+            teacher: 'Учитель А', room: '101', group: '6-е(м)' }] } },
+        },
+      },
+    })]);
+
+    await cascadeGroupRenameInVersions('6-е(м)', '6-е (м)', '6-е', '(м)', '(м)');
+
+    expect(getVersionUpdate().schedule['6-е']['Пн'][1].lessons[0].group).toBe('6-е (м)');
+  });
 });
