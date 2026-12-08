@@ -55,12 +55,13 @@ function renameClassKeyInSchedule(schedule: Schedule, oldName: string, newName: 
 }
 
 /**
- * Return a deep-cloned schedule with group index updated in the owning class slots.
- * ScheduledLesson.group stores the index "(д)", scoped to the class that owns the group.
+ * Rename both current full group names and legacy index-only values in the owning class.
  */
-function renameGroupIndexInSchedule(
+function renameGroupInSchedule(
   schedule: Schedule,
   className: string,
+  oldName: string,
+  newName: string,
   oldIndex: string,
   newIndex: string
 ): Schedule {
@@ -69,7 +70,8 @@ function renameGroupIndexInSchedule(
   if (!classSchedule) return result;
   forEachSlot({ [className]: classSchedule }, (_cn, _day, _num, lessons) => {
     for (const lesson of lessons) {
-      if (lesson.group === oldIndex) lesson.group = newIndex;
+      if (lesson.group === oldName) lesson.group = newName;
+      else if (oldIndex !== newIndex && lesson.group === oldIndex) lesson.group = newIndex;
     }
   });
   return result;
@@ -217,7 +219,7 @@ export async function cascadeClassRename(oldName: string, newName: string): Prom
  * that live in version blobs only.
  *
  * Updates:
- * - All versions: schedule[className] ScheduledLesson.group (oldIndex → newIndex)
+ * - All versions: schedule[className] ScheduledLesson.group (full name or legacy index)
  * - All versions: substitutions[].classOrGroup (oldName → newName)
  *
  * @param className - the parent class that owns this group (scopes the index rename)
@@ -268,10 +270,8 @@ export async function cascadeGroupRenameInVersions(
 ): Promise<void> {
   const versions = await db.versions.toArray();
   for (const version of versions) {
-    const newSchedule =
-      oldIndex !== newIndex
-        ? renameGroupIndexInSchedule(version.schedule, className, oldIndex, newIndex)
-        : version.schedule;
+    const newSchedule = renameGroupInSchedule(
+      version.schedule, className, oldGroupName, newGroupName, oldIndex, newIndex);
 
     const newSubs: Substitution[] = version.substitutions.map(s =>
       s.classOrGroup === oldGroupName ? { ...s, classOrGroup: newGroupName } : s

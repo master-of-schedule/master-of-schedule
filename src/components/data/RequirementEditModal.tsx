@@ -12,6 +12,7 @@ import { FormActions } from '@/components/common/FormActions';
 import { DatalistInput } from '@/components/common/DatalistInput';
 import { useToast } from '@/components/common/toastContext';
 import { useFormSave } from '@/hooks/useFormSave';
+import { resolveGroupRequirementName } from '@/logic/groupRequirementName';
 
 interface RequirementEditModalProps {
   requirement: LessonRequirement | null; // null = adding new
@@ -42,12 +43,12 @@ export function RequirementEditModal({ requirement, lessonListId, onClose }: Req
   const parseGroupParts = (classOrGroup: string, className?: string) => {
     if (className) {
       const suffix = classOrGroup.startsWith(className)
-        ? classOrGroup.slice(className.length).trim()
-        : classOrGroup.replace(/^[^(]*/, '').trim();
+        ? classOrGroup.slice(className.length)
+        : classOrGroup.replace(/^[^(]*/, '');
       return { cls: className, suffix };
     }
     const match = classOrGroup.match(/^(.+?)(\([^)]+\))$/);
-    if (match) return { cls: match[1].trim(), suffix: match[2] };
+    if (match) return { cls: match[1].trim(), suffix: classOrGroup.slice(match[1].trim().length) };
     return { cls: classOrGroup, suffix: '' };
   };
 
@@ -71,8 +72,13 @@ export function RequirementEditModal({ requirement, lessonListId, onClose }: Req
   const handleSave = useCallback(async () => {
     setFormError(null);
     const effectiveClassOrGroup = type === 'group'
-      ? (groupClass + groupSuffix).trim()
+      ? resolveGroupRequirementName(groupClass, groupSuffix, groups)
       : classOrGroup.trim();
+
+    if (effectiveClassOrGroup === null) {
+      setFormError('У этого класса несколько групп с таким обозначением. Уточните их названия в таблице групп.');
+      return;
+    }
 
     if (type === 'group' && !groupClass) {
       setFormError('Выберите класс');
@@ -121,7 +127,9 @@ export function RequirementEditModal({ requirement, lessonListId, onClose }: Req
       },
       (error) => {
         console.error('Failed to save requirement:', error);
-        setFormError('Ошибка сохранения');
+        setFormError(error instanceof Error && error.message === 'GROUP_NAME_CONFLICT'
+          ? 'В таблице групп уже есть группа этого класса с таким обозначением. Выберите её точное название.'
+          : 'Ошибка сохранения');
       }
     );
   }, [
@@ -131,6 +139,7 @@ export function RequirementEditModal({ requirement, lessonListId, onClose }: Req
     classOrGroup,
     groupClass,
     groupSuffix,
+    groups,
     subject,
     teacher,
     countPerWeek,
