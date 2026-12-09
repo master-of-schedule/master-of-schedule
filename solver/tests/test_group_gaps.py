@@ -52,6 +52,17 @@ class GroupGapTests(unittest.TestCase):
         self.assertEqual(find_group_gaps(job, placed(job)), [])
         self.assertEqual(validate_candidate(job, placed(job)), [])
 
+    def test_solver_moves_single_group_out_of_window(self):
+        job = job_fixture([lesson("whole-1", "5A", 0, "Teacher A"),
+                           lesson("group-a", "5A", 1, "Teacher B", "5A-A"),
+                           lesson("whole-2", "5A", 2, "Teacher C")], self.groups)
+        for item in job["occurrences"]:
+            item["fixed"] = False
+        result = solve_job(job, max_seconds=5)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(find_group_gaps(job, result["placements"]), [])
+        self.assertEqual(validate_candidate(job, result["placements"]), [])
+
     def test_consecutive_different_groups_leave_two_windows(self):
         job = job_fixture([lesson("whole-1", "5A", 0, "Teacher A"),
                            lesson("group-a", "5A", 1, "Teacher B", "5A-A"),
