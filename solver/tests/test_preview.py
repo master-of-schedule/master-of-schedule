@@ -75,16 +75,16 @@ class PreviewExportTests(unittest.TestCase):
             rule_path = root / "rules.json"
             result_path = root / "result.json"
             output = root / "preview.json"
-            source.write_text(json.dumps(export))
-            rule_path.write_text(json.dumps(rules))
-            result_path.write_text(json.dumps(result))
+            source.write_text(json.dumps(export), encoding="utf-8")
+            rule_path.write_text(json.dumps(rules), encoding="utf-8")
+            result_path.write_text(json.dumps(result), encoding="utf-8")
             original_bytes = source.read_bytes()
             args = ["preview-export", "--export", str(source), "--rules", str(rule_path),
                     "--result", str(result_path), "--name", "Draft test", "--output", str(output)]
 
             self.assertEqual(main(args), 0)
             self.assertEqual(source.read_bytes(), original_bytes)
-            self.assertEqual(len(json.loads(output.read_text())["scheduleVersions"]), 2)
+            self.assertEqual(len(json.loads(output.read_text(encoding="utf-8"))["scheduleVersions"]), 2)
             self.assertEqual(main(args), 2)
 
 

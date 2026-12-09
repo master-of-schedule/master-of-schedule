@@ -12,6 +12,8 @@ The first cloud run failed in its combined build step; GitHub's anonymous view e
 
 The second cloud run passed dependency installation and failed in native tests. The same 60 tests pass locally. The test stage now emits its failure tail as a GitHub check annotation (synthetic fixtures only), allowing a precise Windows diagnosis from the public run without an authenticated log viewer.
 
+The annotation identified a Windows-only test defect: the new preview test read a UTF-8 JSON file through Windows' default CP-1252 locale. The preview command itself wrote UTF-8 correctly. All file reads and writes in that test now request UTF-8 explicitly.
+
 ## What the experiment established
 
 - A local constraint solver can place a full, realistic timetable while preserving selected existing lessons. With zero gaps required in regular classes, the native experiment again placed every lesson and assigned rooms; an independent check found no violations of the modelled mandatory rules.
