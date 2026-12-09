@@ -73,6 +73,15 @@ class GroupGapTests(unittest.TestCase):
                          {("5A", "5A-B", 1), ("5A", "5A-A", 2)})
         self.assertEqual(solve_job(job, max_seconds=2)["status"], "infeasible")
 
+    def test_fixed_partner_class_is_exempt_from_gap_rule(self):
+        job = job_fixture([lesson("whole-1", "5A", 0, "Teacher A"),
+                           lesson("group-a", "5A", 1, "Teacher B", "5A-A"),
+                           lesson("whole-2", "5A", 2, "Teacher C")], self.groups)
+        job["classes"][0]["isPartner"] = True
+        self.assertEqual(find_group_gaps(job, placed(job)), [])
+        self.assertEqual(validate_candidate(job, placed(job)), [])
+        self.assertEqual(solve_job(job, max_seconds=2)["status"], "complete")
+
     def test_mixed_grade_labour_day_is_rejected_but_one_grade_is_allowed(self):
         rule = [{"subject": "Work", "grades": ["5", "6"]}]
         job = job_fixture([lesson("five", "5A", 0, "Teacher A", subject="Work"),
