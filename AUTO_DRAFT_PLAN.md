@@ -14,6 +14,8 @@ The second cloud run passed dependency installation and failed in native tests. 
 
 The annotation identified a Windows-only test defect: the new preview test read a UTF-8 JSON file through Windows' default CP-1252 locale. The preview command itself wrote UTF-8 correctly. All file reads and writes in that test now request UTF-8 explicitly.
 
+The next cloud run passed dependency installation, all 60 native tests, PyInstaller packaging, the executable solve-and-preview smoke test, and artifact upload on GitHub's Windows runner. This is a Windows build gate, not a Windows 10 without-Python acceptance test. The browser preview JSON remains a separate private export for isolated review; no live app database was changed.
+
 ## What the experiment established
 
 - A local constraint solver can place a full, realistic timetable while preserving selected existing lessons. With zero gaps required in regular classes, the native experiment again placed every lesson and assigned rooms; an independent check found no violations of the modelled mandatory rules.
