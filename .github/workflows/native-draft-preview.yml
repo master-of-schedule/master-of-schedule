@@ -18,9 +18,18 @@ jobs:
         with:
           python-version: '3.11'
           architecture: x64
-      - name: Build and smoke-test Windows companion
+      - name: Install Windows companion dependencies
         shell: pwsh
-        run: ./solver/build_windows.ps1
+        run: ./solver/build_windows.ps1 -Stage install
+      - name: Run native solver tests
+        shell: pwsh
+        run: ./solver/build_windows.ps1 -Stage tests
+      - name: Package Windows companion
+        shell: pwsh
+        run: ./solver/build_windows.ps1 -Stage package
+      - name: Smoke-test Windows executable
+        shell: pwsh
+        run: ./solver/build_windows.ps1 -Stage smoke
       - name: Upload internal preview artifact
         uses: actions/upload-artifact@v4
         with:

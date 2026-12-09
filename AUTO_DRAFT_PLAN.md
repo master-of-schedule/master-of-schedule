@@ -8,6 +8,8 @@ The guarded `preview-export` command now implements that step. On the approved p
 
 Windows build gate: the preview workflow also runs when this feature branch changes under `solver/`, using the Python selected by `actions/setup-python`. Its executable smoke test now covers both solving and producing a linked preview JSON on Cyrillic and spaced paths. A successful cloud build still will not prove Windows 10 operation without Python; that requires a separate target-machine test before stakeholder delivery.
 
+The first cloud run failed in its combined build step; GitHub's anonymous view exposes no command log. The build script and workflow now divide installation, native tests, packaging, and executable smoke testing into separate steps with explicit exit checks, so the next run identifies the failing stage without relying on private logs.
+
 ## What the experiment established
 
 - A local constraint solver can place a full, realistic timetable while preserving selected existing lessons. With zero gaps required in regular classes, the native experiment again placed every lesson and assigned rooms; an independent check found no violations of the modelled mandatory rules.

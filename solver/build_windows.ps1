@@ -1,24 +1,43 @@
+param(
+  [ValidateSet('all', 'install', 'tests', 'package', 'smoke')]
+  [string]$Stage = 'all'
+)
+
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-python -m venv .venv
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $pyinstaller = Join-Path $PSScriptRoot '.venv\Scripts\pyinstaller.exe'
 
-& $python -m pip install --upgrade pip
-& $python -m pip install '.[package]'
-& $python -m unittest discover -s tests -v
-if ($LASTEXITCODE -ne 0) { throw 'Native solver tests failed.' }
+if ($Stage -in @('all', 'install')) {
+  python -m venv .venv
+  if ($LASTEXITCODE -ne 0) { throw 'Creating the Windows Python environment failed.' }
+  & $python -m pip install --upgrade pip
+  if ($LASTEXITCODE -ne 0) { throw 'Upgrading pip failed.' }
+  & $python -m pip install '.[package]'
+  if ($LASTEXITCODE -ne 0) { throw 'Installing native solver dependencies failed.' }
+}
+if (!(Test-Path $python)) { throw 'Install stage must run before this stage.' }
 
-& $pyinstaller --onedir --clean --noconfirm --name RSHR-Draft `
-  --collect-all ortools `
-  --distpath (Join-Path $PSScriptRoot 'build\windows-dist') `
-  --workpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
-  --specpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
-  (Join-Path $PSScriptRoot 'launcher.py')
-if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
+if ($Stage -in @('all', 'tests')) {
+  & $python -m unittest discover -s tests -v
+  if ($LASTEXITCODE -ne 0) { throw 'Native solver tests failed.' }
+}
 
-$exe = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\RSHR-Draft.exe'
-& $python (Join-Path $PSScriptRoot 'tests\smoke_executable.py') $exe
-if ($LASTEXITCODE -ne 0) { throw 'Executable smoke test failed.' }
-Write-Host "Built and smoke-tested $exe"
+if ($Stage -in @('all', 'package')) {
+  & $pyinstaller --onedir --clean --noconfirm --name RSHR-Draft `
+    --collect-all ortools `
+    --distpath (Join-Path $PSScriptRoot 'build\windows-dist') `
+    --workpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
+    --specpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
+    (Join-Path $PSScriptRoot 'launcher.py')
+  if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
+}
+
+if ($Stage -in @('all', 'smoke')) {
+  $exe = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\RSHR-Draft.exe'
+  if (!(Test-Path $exe)) { throw 'Package stage must run before smoke testing.' }
+  & $python (Join-Path $PSScriptRoot 'tests\smoke_executable.py') $exe
+  if ($LASTEXITCODE -ne 0) { throw 'Executable smoke test failed.' }
+  Write-Host "Built and smoke-tested $exe"
+}
