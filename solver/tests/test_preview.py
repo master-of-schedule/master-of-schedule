@@ -58,6 +58,42 @@ class PreviewExportTests(unittest.TestCase):
         with self.assertRaisesRegex(PreviewInputError, "independent validation"):
             build_preview_export(export, rules, invalid_result, "Draft")
 
+    def test_group_window_is_rejected_before_preview_export(self):
+        export = export_fixture()
+        export["teachers"].append({"id": "teacher-2", "name": "Teacher B",
+                                   "bans": {}, "subjects": []})
+        export["groups"] = [
+            {"id": "group-a", "name": "5A-A", "className": "5A", "parallelGroup": "5A-B"},
+            {"id": "group-b", "name": "5A-B", "className": "5A", "parallelGroup": "5A-A"},
+        ]
+        export["lessonRequirements"].append({
+            "id": "req-group", "lessonListId": "list-1", "type": "group",
+            "classOrGroup": "5A-A", "subject": "Mathematics",
+            "teacher": "Teacher B", "countPerWeek": 1})
+        rules = rules_fixture()
+        rules["teacherRules"]["Teacher A"]["maxLessonsPerClassPerDay"] = 2
+        rules["teacherRules"]["Teacher B"] = {}
+        rules["gradeSubjectRules"]["5"]["Mathematics"]["maxPerDay"] = 3
+        job = compile_job(export, rules, "list-1", "version-1", mode="rearrange")
+        placements = []
+        class_slot = 0
+        for lesson in job["occurrences"]:
+            if lesson["groupName"]:
+                slot = 1
+            else:
+                slot = class_slot
+                class_slot = 2
+            placements.append({"occurrenceId": lesson["id"], "slot": slot, "room": "-101-"})
+        result = {"format": "rshr-draft-result", "version": 1,
+                  "sourceFingerprint": job["sourceFingerprint"],
+                  "lessonListId": job["lessonListId"],
+                  "sourceVersionId": job["sourceVersionId"],
+                  "mode": job["mode"], "reconciliations": job["reconciliations"],
+                  "status": "complete", "placements": placements}
+        self.assertTrue(any("Group gap" in error for error in validate_candidate(job, placements)))
+        with self.assertRaisesRegex(PreviewInputError, "independent validation"):
+            build_preview_export(export, rules, result, "Draft")
+
     def test_supplemental_lessons_do_not_become_unlinked_in_preview(self):
         export, rules, result = solved_fixture()
         extra_rules = copy.deepcopy(rules)
