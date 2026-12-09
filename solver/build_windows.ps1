@@ -20,8 +20,16 @@ if ($Stage -in @('all', 'install')) {
 if (!(Test-Path $python)) { throw 'Install stage must run before this stage.' }
 
 if ($Stage -in @('all', 'tests')) {
-  & $python -m unittest discover -s tests -v
-  if ($LASTEXITCODE -ne 0) { throw 'Native solver tests failed.' }
+  $testOutput = (& $python -m unittest discover -s tests -v 2>&1 | Out-String)
+  Write-Host $testOutput
+  if ($LASTEXITCODE -ne 0) {
+    if ($env:GITHUB_ACTIONS) {
+      $tail = if ($testOutput.Length -gt 6000) { $testOutput.Substring($testOutput.Length - 6000) } else { $testOutput }
+      $escaped = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+      Write-Host "::error title=Native solver tests::$escaped"
+    }
+    throw 'Native solver tests failed.'
+  }
 }
 
 if ($Stage -in @('all', 'package')) {

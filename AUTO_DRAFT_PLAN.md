@@ -10,6 +10,8 @@ Windows build gate: the preview workflow also runs when this feature branch chan
 
 The first cloud run failed in its combined build step; GitHub's anonymous view exposes no command log. The build script and workflow now divide installation, native tests, packaging, and executable smoke testing into separate steps with explicit exit checks, so the next run identifies the failing stage without relying on private logs.
 
+The second cloud run passed dependency installation and failed in native tests. The same 60 tests pass locally. The test stage now emits its failure tail as a GitHub check annotation (synthetic fixtures only), allowing a precise Windows diagnosis from the public run without an authenticated log viewer.
+
 ## What the experiment established
 
 - A local constraint solver can place a full, realistic timetable while preserving selected existing lessons. With zero gaps required in regular classes, the native experiment again placed every lesson and assigned rooms; an independent check found no violations of the modelled mandatory rules.
