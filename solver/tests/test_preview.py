@@ -1,0 +1,83 @@
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from draft_solver.cli import main
+from draft_solver.job import compile_job
+from draft_solver.preview import PreviewInputError, build_preview_export
+from draft_solver.solver import solve_job
+from draft_solver.validate import validate_candidate
+from test_preflight import export_fixture, rules_fixture
+
+
+def solved_fixture():
+    export = export_fixture()
+    rules = rules_fixture()
+    job = compile_job(export, rules, "list-1", "version-1", mode="preserve")
+    solved = solve_job(job, max_seconds=5, workers=2)
+    assert solved["status"] == "complete"
+    result = {"format": "rshr-draft-result", "version": 1,
+              "sourceFingerprint": job["sourceFingerprint"],
+              "lessonListId": job["lessonListId"],
+              "sourceVersionId": job["sourceVersionId"],
+              "mode": job["mode"], "reconciliations": job["reconciliations"], **solved}
+    return export, rules, result
+
+
+class PreviewExportTests(unittest.TestCase):
+    def test_creates_separate_technical_version_without_mutating_source(self):
+        export, rules, result = solved_fixture()
+        original = copy.deepcopy(export)
+
+        preview = build_preview_export(export, rules, result, "Draft test")
+
+        self.assertEqual(export, original)
+        self.assertEqual(preview["scheduleVersions"][:-1], export["scheduleVersions"])
+        version = preview["scheduleVersions"][-1]
+        self.assertEqual((version["name"], version["type"], version["lessonListId"]),
+                         ("Draft test", "technical", "list-1"))
+        self.assertEqual(version["baseTemplateId"], "version-1")
+        lessons = [lesson for days in version["schedule"].values()
+                   for periods in days.values() for cell in periods.values()
+                   for lesson in cell["lessons"]]
+        self.assertEqual(len(lessons), 2)
+        self.assertEqual({lesson["requirementId"] for lesson in lessons}, {"req-1"})
+        self.assertEqual(len({lesson["id"] for lesson in lessons}), 2)
+
+    def test_changed_rules_and_invalid_placements_are_rejected(self):
+        export, rules, result = solved_fixture()
+        changed_rules = copy.deepcopy(rules)
+        changed_rules["teacherRules"]["Teacher A"]["maxLessonsPerClassPerDay"] = 2
+        with self.assertRaisesRegex(PreviewInputError, "differs"):
+            build_preview_export(export, changed_rules, result, "Draft")
+
+        invalid_result = copy.deepcopy(result)
+        invalid_result["placements"][0]["slot"] = invalid_result["placements"][1]["slot"]
+        with self.assertRaisesRegex(PreviewInputError, "independent validation"):
+            build_preview_export(export, rules, invalid_result, "Draft")
+
+    def test_cli_writes_new_file_only_and_does_not_overwrite(self):
+        export, rules, result = solved_fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.json"
+            rule_path = root / "rules.json"
+            result_path = root / "result.json"
+            output = root / "preview.json"
+            source.write_text(json.dumps(export))
+            rule_path.write_text(json.dumps(rules))
+            result_path.write_text(json.dumps(result))
+            original_bytes = source.read_bytes()
+            args = ["preview-export", "--export", str(source), "--rules", str(rule_path),
+                    "--result", str(result_path), "--name", "Draft test", "--output", str(output)]
+
+            self.assertEqual(main(args), 0)
+            self.assertEqual(source.read_bytes(), original_bytes)
+            self.assertEqual(len(json.loads(output.read_text())["scheduleVersions"]), 2)
+            self.assertEqual(main(args), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

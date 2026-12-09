@@ -1,6 +1,10 @@
 # Automatic draft timetable: implementation plan
 
-Status: native companion core in progress on a feature branch. Its commands are experimental; Windows packaging, web import, and the standalone-browser gate remain unverified. No generator has been added to the app.
+Status: native companion core in progress on a feature branch. Its commands are experimental; Windows packaging, web import, and the standalone-browser gate remain unverified. No generator has been added to the app. The group-name editor fix passed a user-run check in a separate browser session on 2026-12-09.
+
+Preview export step: accept only a complete result for the exact source export and rule snapshot; recompile the selected lesson list, compare reconciliation records, and independently validate every placement. Produce a new JSON export with one added, clearly named technical version linked to that list. Build the new grid from the validated requirement occurrences, preserving the original export byte-for-byte on disk and never overwriting an output file. This is for opening in an isolated browser session; importing a result into an existing live browser database still requires a dedicated matched import path.
+
+The guarded `preview-export` command now implements that step. On the approved private input it created a new export containing a technical version with all 1,562 result placements. The current app parser accepts the export, and the app's own unscheduled counter reports zero remaining lessons for the linked winter list. A synthetic test checks fingerprint and placement rejection, source immutability, and refusal to overwrite an existing output; the Windows executable smoke test now includes the preview-export command. The new file remains private and has not been sent to the stakeholder.
 
 ## What the experiment established
 

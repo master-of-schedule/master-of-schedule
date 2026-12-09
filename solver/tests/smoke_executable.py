@@ -15,6 +15,7 @@ def main(executable: Path) -> int:
         export_path = root / "расписание.json"
         rules_path = root / "правила.json"
         result_path = root / "результат.json"
+        preview_path = root / "пробный черновик.json"
         export_path.write_text(json.dumps(export_fixture(), ensure_ascii=False), encoding="utf-8")
         rules_path.write_text(json.dumps(rules_fixture(), ensure_ascii=False), encoding="utf-8")
         before = export_path.read_bytes()
@@ -29,10 +30,22 @@ def main(executable: Path) -> int:
         if result.get("status") != "complete" or len(result.get("placements", [])) != 2:
             print("Executable did not create a complete synthetic result.", file=sys.stderr)
             return 1
+        preview = subprocess.run([str(executable), "preview-export", "--export", str(export_path),
+                                  "--rules", str(rules_path), "--result", str(result_path),
+                                  "--name", "Пробный черновик", "--output", str(preview_path)],
+                                 check=False, capture_output=True, text=True, timeout=60)
+        if preview.returncode != 0:
+            print(preview.stderr or preview.stdout, file=sys.stderr)
+            return 1
+        preview_data = json.loads(preview_path.read_text(encoding="utf-8"))
+        if (len(preview_data.get("scheduleVersions", [])) != 2
+                or preview_data["scheduleVersions"][-1].get("lessonListId") != "list-1"):
+            print("Executable did not create a linked preview version.", file=sys.stderr)
+            return 1
         if export_path.read_bytes() != before:
             print("Executable modified the source export.", file=sys.stderr)
             return 1
-        print("Executable solved the synthetic draft without modifying its input.")
+        print("Executable solved and prepared a preview without modifying its input.")
         return 0
 
 

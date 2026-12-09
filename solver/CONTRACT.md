@@ -116,9 +116,15 @@ reported. `unknown` means the calculation ran out of time or retries; it is
 not proof that no timetable exists. Neither input file is modified, and an
 existing result file is never overwritten.
 
-This is still an internal experimental format. The web app cannot import it
-yet. A separate web import must compare the fingerprint against the current
-list and rule snapshot before creating a version linked to that list. The
-current general file-transfer flow always copies lesson lists and is
-unsuitable for this result. Quality measures, progress, and a verified
-partial result are also still pending.
+This is still an internal experimental format. The web app cannot import a
+raw result yet. `preview-export` rechecks the fingerprint, reconciliation
+records and every placement against the same source export and rule snapshot,
+then writes a **new** RSHR JSON export with one added technical version linked
+to the existing lesson list. Open that file only in an isolated browser
+session for preview: ordinary `Открыть файл` replaces the browser's current
+database. The original source and result files are never changed, and an
+existing preview output is never overwritten. A separate live-data import
+must compare the result against current app data and rules before creating a
+version there. The current general file-transfer flow copies lesson lists and
+is unsuitable for this result. Progress and verified partial results remain
+pending.

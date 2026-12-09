@@ -15,6 +15,7 @@ python -m draft_solver.cli inspect --export timetable.json --rules rules.json --
 python -m draft_solver.cli solve --export timetable.json --rules rules.json --lesson-list-id LIST_ID --output draft-result.json --max-seconds 3600
 python -m draft_solver.cli prepare-rules --export timetable.json --teachers teachers.xlsx --rooms rooms.xlsx --parallels grades.xlsx --output rules.json --review rules-review.json
 python -m draft_solver.cli review-input --export timetable.json --lesson-list-id LIST_ID --version-id VERSION_ID --rule-review rules-review.json --output input-review.md
+python -m draft_solver.cli preview-export --export timetable.json --rules rules.json --result draft-result.json --name "Пробный черновик" --output preview-timetable.json
 ```
 
 Use `--version-id VERSION_ID` to complete a template or technical schedule.
@@ -48,7 +49,13 @@ verification remain before anyone can use it in the production workflow.
 
 `build_windows.ps1` creates a one-folder PyInstaller build on Windows with
 Python 3.11 in the build environment. It runs the native tests and a synthetic
-end-to-end smoke test through the generated `.exe`. The manual GitHub Actions
+end-to-end solve and preview-export smoke test through the generated `.exe`. The manual GitHub Actions
 workflow `Native draft preview` runs that script and uploads a preview folder.
 The artifact still needs a clean Windows 10 x64 test without Python installed;
 the build environment's Python does not prove that condition.
+
+`preview-export` accepts only a complete, independently valid result for the
+exact export and rule snapshot that produced it. It adds a technical timetable
+version to a new export file without changing the source. Open the output in a
+separate browser session for review. The ordinary **Открыть файл** action
+replaces that browser session's data, so this is not yet a live-data import.

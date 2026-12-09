@@ -21,6 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="Check a draft job without changing its files")
     solve = commands.add_parser("solve", help="Build a complete draft in a separate result file")
+    preview = commands.add_parser("preview-export", help="Append a validated draft to a new RSHR export for isolated review")
     prepare = commands.add_parser("prepare-rules", help="Convert rule workbooks to a reviewed snapshot")
     review = commands.add_parser("review-input", help="Explain source/list differences for review")
     for command in (inspect, solve):
@@ -33,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
     solve.add_argument("--reconcile-stale-ids", action="store_true")
     solve.add_argument("--max-seconds", type=float, default=3600)
     solve.add_argument("--workers", type=int, default=4)
+    preview.add_argument("--export", type=Path, required=True)
+    preview.add_argument("--rules", type=Path, required=True)
+    preview.add_argument("--result", type=Path, required=True)
+    preview.add_argument("--name", required=True)
+    preview.add_argument("--output", type=Path, required=True)
     prepare.add_argument("--export", type=Path, required=True)
     prepare.add_argument("--teachers", type=Path, required=True)
     prepare.add_argument("--rooms", type=Path, required=True)
@@ -50,7 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-seconds and --workers must be positive")
     try:
         export = _load_json(args.export)
-        rules = _load_json(args.rules) if args.command in ("inspect", "solve") else None
+        rules = _load_json(args.rules) if args.command in ("inspect", "solve", "preview-export") else None
+        draft_result = _load_json(args.result) if args.command == "preview-export" else None
         policy = _load_json(args.policy) if args.command == "prepare-rules" and args.policy else None
         rule_review = _load_json(args.rule_review) if args.command == "review-input" else None
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -93,6 +100,21 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "reviewed", "missing": summary["missingCount"],
                           "surplus": summary["surplusCount"],
                           "groupIssues": len(summary["groupIssues"])}, ensure_ascii=False))
+        return 0
+    if args.command == "preview-export":
+        from .preview import PreviewInputError, build_preview_export
+
+        try:
+            preview_data = build_preview_export(export, rules, draft_result, args.name)
+            with args.output.open("x", encoding="utf-8") as destination:
+                json.dump(preview_data, destination, ensure_ascii=False, indent=2)
+                destination.write("\n")
+        except (PreviewInputError, OSError, TypeError, KeyError) as error:
+            print(json.dumps({"status": "blocked", "errors": [str(error)]}, ensure_ascii=False),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps({"status": "created", "newVersionId": preview_data["scheduleVersions"][-1]["id"],
+                          "placements": len(draft_result["placements"])}, ensure_ascii=False))
         return 0
     if args.command == "inspect":
         result = inspect_export(export, rules, args.lesson_list_id, args.version_id)
