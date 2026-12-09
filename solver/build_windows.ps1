@@ -24,7 +24,7 @@ if ($Stage -in @('all', 'tests')) {
   Write-Host $testOutput
   if ($LASTEXITCODE -ne 0) {
     if ($env:GITHUB_ACTIONS) {
-      $tail = if ($testOutput.Length -gt 6000) { $testOutput.Substring($testOutput.Length - 6000) } else { $testOutput }
+      $tail = if ($testOutput.Length -gt 2500) { $testOutput.Substring($testOutput.Length - 2500) } else { $testOutput }
       $escaped = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
       Write-Host "::error title=Native solver tests::$escaped"
     }
