@@ -2,6 +2,12 @@ name: Native draft preview
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/auto-draft-native-companion
+    paths:
+      - solver/**
+      - .github/workflows/native-draft-preview.yml
 
 jobs:
   windows-companion:

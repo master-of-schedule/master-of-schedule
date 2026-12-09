@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-py -3.11 -m venv .venv
+python -m venv .venv
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $pyinstaller = Join-Path $PSScriptRoot '.venv\Scripts\pyinstaller.exe'
 

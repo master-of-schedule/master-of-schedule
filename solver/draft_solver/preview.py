@@ -39,6 +39,8 @@ def build_preview_export(export: dict[str, Any], rules: dict[str, Any],
         raise PreviewInputError("Source export or rule snapshot differs from the solved input.")
     if result.get("reconciliations", []) != job["reconciliations"]:
         raise PreviewInputError("Requirement reconciliation differs from the solved input.")
+    if job["rules"]["supplementalRequirements"]:
+        raise PreviewInputError("Preview export cannot yet attach supplemental requirements to the lesson list.")
     placements = result.get("placements")
     if not isinstance(placements, list):
         raise PreviewInputError("Draft result has no placement list.")

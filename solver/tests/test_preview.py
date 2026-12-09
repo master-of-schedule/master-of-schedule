@@ -58,6 +58,15 @@ class PreviewExportTests(unittest.TestCase):
         with self.assertRaisesRegex(PreviewInputError, "independent validation"):
             build_preview_export(export, rules, invalid_result, "Draft")
 
+    def test_supplemental_lessons_do_not_become_unlinked_in_preview(self):
+        export, rules, result = solved_fixture()
+        extra_rules = copy.deepcopy(rules)
+        extra_rules["supplementalRequirements"].append({
+            "id": "extra-1", "type": "class", "classOrGroup": "5A",
+            "subject": "Mathematics", "teacher": "Teacher A", "countPerWeek": 1})
+        with self.assertRaises(PreviewInputError):
+            build_preview_export(export, extra_rules, result, "Draft")
+
     def test_cli_writes_new_file_only_and_does_not_overwrite(self):
         export, rules, result = solved_fixture()
         with tempfile.TemporaryDirectory() as directory:

@@ -127,4 +127,6 @@ existing preview output is never overwritten. A separate live-data import
 must compare the result against current app data and rules before creating a
 version there. The current general file-transfer flow copies lesson lists and
 is unsuitable for this result. Progress and verified partial results remain
-pending.
+pending. Preview export currently blocks jobs with supplemental requirements,
+because the app cannot link those extra occurrences to its selected lesson
+list without a reviewed import design.

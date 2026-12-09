@@ -6,6 +6,8 @@ Preview export step: accept only a complete result for the exact source export a
 
 The guarded `preview-export` command now implements that step. On the approved private input it created a new export containing a technical version with all 1,562 result placements. The current app parser accepts the export, and the app's own unscheduled counter reports zero remaining lessons for the linked winter list. A synthetic test checks fingerprint and placement rejection, source immutability, and refusal to overwrite an existing output; the Windows executable smoke test now includes the preview-export command. The new file remains private and has not been sent to the stakeholder.
 
+Windows build gate: the preview workflow also runs when this feature branch changes under `solver/`, using the Python selected by `actions/setup-python`. Its executable smoke test now covers both solving and producing a linked preview JSON on Cyrillic and spaced paths. A successful cloud build still will not prove Windows 10 operation without Python; that requires a separate target-machine test before stakeholder delivery.
+
 ## What the experiment established
 
 - A local constraint solver can place a full, realistic timetable while preserving selected existing lessons. With zero gaps required in regular classes, the native experiment again placed every lesson and assigned rooms; an independent check found no violations of the modelled mandatory rules.

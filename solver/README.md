@@ -50,7 +50,7 @@ verification remain before anyone can use it in the production workflow.
 `build_windows.ps1` creates a one-folder PyInstaller build on Windows with
 Python 3.11 in the build environment. It runs the native tests and a synthetic
 end-to-end solve and preview-export smoke test through the generated `.exe`. The manual GitHub Actions
-workflow `Native draft preview` runs that script and uploads a preview folder.
+workflow `Native draft preview` runs that script on this feature branch and uploads a preview folder.
 The artifact still needs a clean Windows 10 x64 test without Python installed;
 the build environment's Python does not prove that condition.
 
