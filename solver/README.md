@@ -1,7 +1,7 @@
 # Native draft companion (experimental)
 
 This separate command-line program is the first native implementation of
-automatic draft scheduling. It is not yet a Windows deliverable and does not
+automatic draft scheduling. It is not yet an approved Windows deliverable and does not
 modify the RSHR app or its exports. It reads a JSON export, a separately
 prepared rule snapshot (see [CONTRACT.md](CONTRACT.md)), and a selected lesson
 list. It writes any result to a **new** file.
@@ -39,19 +39,21 @@ existing template or technical version; it suggests only unique subject and
 teacher transfers and never changes the source.
 
 The first solver implements exact coverage, teacher time bans and collisions,
-class gaps, reciprocal parallel groups, teacher daily limits, subject limits
+class and paired-group gaps, reciprocal parallel groups, teacher daily limits, subject limits
 and required pairs, room eligibility and capacity. It has a configurable
 search time and an independent final validator. Its quality objective is
 preliminary. Advisory teacher limits and gap preferences are stored but not
 yet optimised. A result preview, partial-result search, progress updates,
 dedicated web import, in-app rule storage and editing, and Windows packaging
 verification remain before anyone can use it in the production workflow.
+The optional policy can also restrict a teacher to one listed grade per day
+for a named subject; the validator checks this after solving.
 
 `build_windows.ps1` creates a one-folder PyInstaller build on Windows with
 Python 3.11 in the build environment. It runs the native tests and a synthetic
 end-to-end solve and preview-export smoke test through the generated `.exe`. The manual GitHub Actions
 workflow `Native draft preview` runs that script on this feature branch and uploads a preview folder.
-The artifact still needs a clean Windows 10 x64 test without Python installed;
+The CI build and executable smoke test passed. The artifact still needs a clean Windows 10 x64 test without Python installed;
 the build environment's Python does not prove that condition.
 
 `preview-export` accepts only a complete, independently valid result for the

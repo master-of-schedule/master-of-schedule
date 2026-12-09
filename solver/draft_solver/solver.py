@@ -51,6 +51,9 @@ def _time_model(job: dict[str, Any]):
     by_class_subject_slot = defaultdict(list)
     by_teacher_class = defaultdict(list)
     by_class_subject = defaultdict(list)
+    by_group_slot = defaultdict(list)
+    by_common_slot = defaultdict(list)
+    by_teacher_subject_grade = defaultdict(list)
     on_day = {}
     movements = []
     soft_time_penalties = []
@@ -76,6 +79,10 @@ def _time_model(job: dict[str, Any]):
             at[i, slot] = var
             domain.append(var)
             by_class_slot[lesson["className"], slot].append((i, var))
+            if lesson["groupName"]:
+                by_group_slot[lesson["className"], lesson["groupName"], slot].append(var)
+            else:
+                by_common_slot[lesson["className"], slot].append(var)
             by_class_subject_slot[lesson["className"], lesson["subject"], slot].append(var)
             if (subject_rule.get("preferredDays")
                     and DAYS[day] not in subject_rule["preferredDays"]):
@@ -99,6 +106,8 @@ def _time_model(job: dict[str, Any]):
         by_class_subject[lesson["className"], lesson["subject"]].append(i)
         for teacher in teachers_here:
             by_teacher_class[teacher, lesson["className"]].append(i)
+            if grade:
+                by_teacher_subject_grade[teacher, lesson["subject"], grade].append(i)
 
     occupied = {}
     for (class_name, slot), entries in by_class_slot.items():
@@ -116,6 +125,67 @@ def _time_model(job: dict[str, Any]):
     for vars_here in by_teacher_slot.values():
         if len(vars_here) > 1:
             model.AddAtMostOne(vars_here)
+
+    def presence(variables, label):
+        present = [value for value in variables if not (isinstance(value, int) and value == 0)]
+        if not present:
+            return 0
+        if len(present) == 1:
+            return present[0]
+        result = model.NewBoolVar(label)
+        model.AddMaxEquality(result, present)
+        return result
+
+    # Match the editor's rule: a single group lesson cannot strand its paired
+    # group between earlier and later whole-class or own-group lessons.
+    group_here = {}
+    common_here = {}
+    support = {}
+    for (class_name, slot), variables in by_common_slot.items():
+        common_here[class_name, slot] = presence(variables, f"common_{class_name}_{slot}")
+    for group_name, group in groups.items():
+        class_name = group["className"]
+        if class_name not in own_classes:
+            continue
+        for slot in range(40):
+            group_here[group_name, slot] = presence(
+                by_group_slot.get((class_name, group_name, slot), []),
+                f"group_{group_name}_{slot}")
+            support[group_name, slot] = presence(
+                [common_here.get((class_name, slot), 0), group_here[group_name, slot]],
+                f"support_{group_name}_{slot}")
+    prefix = {}
+    suffix = {}
+    for group_name, group in groups.items():
+        if group["className"] not in own_classes:
+            continue
+        for day in range(5):
+            previous = 0
+            for period in range(8):
+                slot = day * 8 + period
+                previous = presence([previous, support[group_name, slot]],
+                                    f"prefix_{group_name}_{slot}")
+                prefix[group_name, slot] = previous
+            following = 0
+            for period in range(7, -1, -1):
+                slot = day * 8 + period
+                following = presence([following, support[group_name, slot]],
+                                     f"suffix_{group_name}_{slot}")
+                suffix[group_name, slot] = following
+    for group_name, group in groups.items():
+        partner = group.get("parallelGroup")
+        if (group["className"] not in own_classes or not partner
+                or groups.get(partner, {}).get("parallelGroup") != group_name):
+            continue
+        for day in range(5):
+            for period in range(8):
+                slot = day * 8 + period
+                current = group_here[group_name, slot]
+                if isinstance(current, int) and current == 0:
+                    continue
+                before = prefix.get((partner, slot - 1), 0) if period else 0
+                after = suffix.get((partner, slot + 1), 0) if period < 7 else 0
+                model.Add(current + before + after <= 2 + group_here[partner, slot])
 
     late_starts = []
     for class_name in own_classes:
@@ -148,6 +218,25 @@ def _time_model(job: dict[str, Any]):
         if limit is not None:
             for day in range(5):
                 model.Add(sum(on_day[i, day] for i in ids) <= limit)
+
+    for rule in rules.get("teacherSubjectGradeDayExclusive", []):
+        for teacher in teachers:
+            grade_ids = [(grade, by_teacher_subject_grade.get((teacher, rule["subject"], grade), []))
+                         for grade in rule["grades"]]
+            if sum(bool(ids) for _, ids in grade_ids) < 2:
+                continue
+            for day in range(5):
+                active = []
+                for grade, ids in grade_ids:
+                    if not ids:
+                        continue
+                    present = model.NewBoolVar(f"teacher_grade_{teacher}_{grade}_{day}")
+                    each = [on_day[i, day] for i in ids]
+                    for value in each:
+                        model.Add(present >= value)
+                    model.Add(present <= sum(each))
+                    active.append(present)
+                model.AddAtMostOne(active)
 
     for (class_name, subject), ids in by_class_subject.items():
         rule = rules["gradeSubjectRules"].get(_grade(class_name), {}).get(subject, {})

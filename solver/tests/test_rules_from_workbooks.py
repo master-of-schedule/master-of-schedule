@@ -85,11 +85,15 @@ class WorkbookRulesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             paths = write_books(Path(temporary))
             policy = {"subjectTimeRules": [{"subject": "Mathematics",
-                       "allowedDays": ["Пн"], "preferredPeriods": [1]}]}
+                       "allowedDays": ["Пн"], "preferredPeriods": [1]}],
+                      "teacherSubjectGradeDayExclusive": [
+                          {"subject": "Mathematics", "grades": ["5", "6"]}]}
             prepared = prepare_rules(export_fixture(), *paths, policy=policy)
             rule = prepared["rules"]["gradeSubjectRules"]["5"]["Mathematics"]
             self.assertEqual(rule["allowedDays"], ["Пн"])
             self.assertEqual(rule["preferredPeriods"], [1])
+            self.assertEqual(prepared["rules"]["teacherSubjectGradeDayExclusive"],
+                             [{"subject": "Mathematics", "grades": ["5", "6"]}])
             with self.assertRaises(WorkbookInputError):
                 prepare_rules(export_fixture(), *paths, policy={"subjectTimeRules": [
                     {"subject": "Unknown", "allowedDays": ["Пн"]}]})

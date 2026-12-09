@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from .group_gaps import find_group_gaps
 from .preflight import DAYS
 
 
@@ -115,6 +116,22 @@ def validate_candidate(job: dict[str, Any], placements: list[dict[str, Any]]) ->
             periods = [slot % 8 for cls, slot in class_slot if cls == class_name and slot // 8 == day]
             if periods and max(periods) - min(periods) + 1 != len(periods):
                 errors.append(f"Class gap at {class_name}/{DAYS[day]}.")
+    for class_name, group_name, slot in find_group_gaps(job, list(placed.values())):
+        errors.append(f"Group gap at {class_name}/{group_name}/{DAYS[slot // 8]}/{slot % 8 + 1}.")
+    for rule in job["rules"].get("teacherSubjectGradeDayExclusive", []):
+        grades = set(rule["grades"])
+        by_teacher_day: dict[tuple[str, int], set[str]] = defaultdict(set)
+        for oid, row in placed.items():
+            lesson = requirements[oid]
+            match = re.match(r"^\d+", lesson["className"])
+            grade = match.group() if match else None
+            if lesson["subject"] != rule["subject"] or grade not in grades:
+                continue
+            for teacher in {name for name in (lesson["teacher"], lesson["teacher2"]) if name}:
+                by_teacher_day[teacher, row["slot"] // 8].add(grade)
+        for (teacher, day), active_grades in by_teacher_day.items():
+            if len(active_grades) > 1:
+                errors.append(f"Teacher subject-grade day mix at {teacher}/{rule['subject']}/{DAYS[day]}.")
     exceptions = {(item["teacher"], item["className"]): item["limit"]
                   for item in job["rules"]["exceptions"] if item["kind"] == "teacherClassDayMax"}
     for (teacher, class_name, day), count in teacher_class_day.items():

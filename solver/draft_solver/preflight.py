@@ -126,6 +126,18 @@ def validate_rules(rules: Any) -> list[str]:
                            for key in ("teacher", "className", "reason"))
                 or not _positive_int(item.get("limit"))):
             errors.append(f"Invalid explicit exception at index {index}.")
+    exclusive = rules.get("teacherSubjectGradeDayExclusive", [])
+    if not isinstance(exclusive, list):
+        errors.append("teacherSubjectGradeDayExclusive must be an array.")
+    else:
+        for index, raw in enumerate(exclusive):
+            item = _record(raw)
+            grades = item.get("grades")
+            if (not isinstance(item.get("subject"), str) or not item["subject"].strip()
+                    or not _string_list(grades) or len(grades) < 2
+                    or len(set(grades)) != len(grades)
+                    or any(not re.fullmatch(r"\d+", grade) for grade in grades)):
+                errors.append(f"Invalid teacher subject-grade day rule at index {index}.")
     for index, raw in enumerate(rules["supplementalRequirements"]):
         item = _record(raw)
         if (not all(isinstance(item.get(key), str) and item[key].strip()

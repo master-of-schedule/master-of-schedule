@@ -60,6 +60,9 @@ subject names.
       "reason": "Required consecutive pair"
     }
   ],
+  "teacherSubjectGradeDayExclusive": [
+    {"subject": "Work", "grades": ["5", "6"]}
+  ],
   "supplementalRequirements": []
 }
 ```
@@ -67,6 +70,11 @@ subject names.
 `allowedSubjects: []` means no subject restriction. `capacity: null`
 means no stated capacity limit. An exception changes only the named rule for
 the named teacher and class; it never waives teacher overlap or time bans.
+Each `teacherSubjectGradeDayExclusive` entry prevents a teacher from teaching
+the named subject in more than one listed grade on the same day. The field is
+optional; it applies to both primary and second teachers and is checked again
+after solving. It is supplied by the reviewed policy, not inferred from a
+previous timetable.
 All limits are positive integers where present. Supplemental requirements
 use the ordinary lesson-requirement fields and may add `allowedDays`. Existing
 source lessons with obsolete requirement IDs can be reconciled only when their
@@ -115,6 +123,13 @@ room short name. The result is independently validated before `complete` is
 reported. `unknown` means the calculation ran out of time or retries; it is
 not proof that no timetable exists. Neither input file is modified, and an
 existing result file is never overwritten.
+
+A complete result must have no internal windows for the school's own classes
+or for either member of a paired group. A group window means an absent partner
+has a whole-class or its own group lesson before and after a single-group
+lesson on the same day. The Groups table supplies the pairs. Fixed partner
+classes are exempt from the no-window rule. The independent validator checks
+both kinds of windows before accepting a result or creating a preview export.
 
 This is still an internal experimental format. The web app cannot import a
 raw result yet. `preview-export` rechecks the fingerprint, reconciliation

@@ -136,6 +136,9 @@ class PreflightTests(unittest.TestCase):
         rules["version"] = 1
         rules["teacherRules"]["Teacher A"]["maxLessonsPerClassPerDay"] = True
         self.assertTrue(any("class-day" in error for error in validate_rules(rules)))
+        rules = rules_fixture()
+        rules["teacherSubjectGradeDayExclusive"] = [{"subject": "Work", "grades": ["5", "5"]}]
+        self.assertTrue(any("subject-grade" in error for error in validate_rules(rules)))
 
     def test_duplicate_placed_lesson_id_blocks(self):
         export = export_fixture()
