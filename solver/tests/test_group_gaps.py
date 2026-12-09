@@ -14,7 +14,8 @@ def lesson(oid, class_name, slot, teacher, group=None, subject="Mathematics"):
 
 def job_fixture(occurrences, groups=None, exclusive=None):
     class_names = {item["className"] for item in occurrences}
-    teacher_names = {item["teacher"] for item in occurrences}
+    teacher_names = {name for item in occurrences
+                     for name in (item["teacher"], item["teacher2"]) if name}
     return {"mode": "preserve", "occurrences": occurrences,
             "classes": [{"name": name, "studentCount": 20} for name in class_names],
             "teachers": [{"name": name, "bans": {}} for name in teacher_names],
@@ -83,6 +84,17 @@ class GroupGapTests(unittest.TestCase):
         next(cls for cls in job["classes"] if cls["name"] == "6A")["name"] = "5B"
         self.assertEqual(validate_candidate(job, placed(job)), [])
         self.assertEqual(solve_job(job, max_seconds=2)["status"], "complete")
+
+    def test_grade_day_rule_also_applies_to_second_teacher(self):
+        rule = [{"subject": "Work", "grades": ["5", "6"]}]
+        job = job_fixture([lesson("five", "5A", 0, "Teacher A", subject="Work"),
+                           lesson("six", "6A", 1, "Teacher B", subject="Work")], exclusive=rule)
+        for item in job["occurrences"]:
+            item["teacher2"] = "Teacher C"
+        job["teachers"].append({"name": "Teacher C", "bans": {}})
+        self.assertTrue(any("subject-grade day mix" in error
+                            for error in validate_candidate(job, placed(job))))
+        self.assertEqual(solve_job(job, max_seconds=2)["status"], "infeasible")
 
 
 if __name__ == "__main__":
