@@ -230,7 +230,7 @@ def prepare_rules(export: dict[str, Any], teacher_path: Path, room_path: Path,
     if not isinstance(policy, dict):
         raise WorkbookInputError("Policy must be a JSON object.")
     if set(policy) - {"subjectTimeRules", "exceptions", "supplementalRequirements",
-                      "teacherSubjectGradeDayExclusive"}:
+                      "teacherSubjectGradeDayExclusive", "subjectRoomRules"}:
         raise WorkbookInputError("Policy contains unknown fields.")
     for item in policy.get("subjectTimeRules", []):
         subject = item.get("subject")
@@ -256,6 +256,7 @@ def prepare_rules(export: dict[str, Any], teacher_path: Path, room_path: Path,
              "gradeSubjectRules": grade_rules,
              "exceptions": policy.get("exceptions", []),
              "teacherSubjectGradeDayExclusive": policy.get("teacherSubjectGradeDayExclusive", []),
+             "subjectRoomRules": policy.get("subjectRoomRules", {}),
              "supplementalRequirements": policy.get("supplementalRequirements", [])}
     errors = validate_rules(rules)
     if errors:

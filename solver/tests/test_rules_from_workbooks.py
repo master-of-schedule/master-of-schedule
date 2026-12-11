@@ -87,13 +87,17 @@ class WorkbookRulesTests(unittest.TestCase):
             policy = {"subjectTimeRules": [{"subject": "Mathematics",
                        "allowedDays": ["Пн"], "preferredPeriods": [1]}],
                       "teacherSubjectGradeDayExclusive": [
-                          {"subject": "Mathematics", "grades": ["5", "6"]}]}
+                          {"subject": "Mathematics", "grades": ["5", "6"]}],
+                      "subjectRoomRules": {
+                          "Mathematics": {"allowedRooms": ["-101-"]}}}
             prepared = prepare_rules(export_fixture(), *paths, policy=policy)
             rule = prepared["rules"]["gradeSubjectRules"]["5"]["Mathematics"]
             self.assertEqual(rule["allowedDays"], ["Пн"])
             self.assertEqual(rule["preferredPeriods"], [1])
             self.assertEqual(prepared["rules"]["teacherSubjectGradeDayExclusive"],
                              [{"subject": "Mathematics", "grades": ["5", "6"]}])
+            self.assertEqual(prepared["rules"]["subjectRoomRules"],
+                             {"Mathematics": {"allowedRooms": ["-101-"]}})
             with self.assertRaises(WorkbookInputError):
                 prepare_rules(export_fixture(), *paths, policy={"subjectTimeRules": [
                     {"subject": "Unknown", "allowedDays": ["Пн"]}]})

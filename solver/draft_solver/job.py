@@ -101,6 +101,12 @@ def compile_job(export: dict[str, Any], rules: dict[str, Any], lesson_list_id: s
                 "sourceLessonId": old_lesson["id"] if old_lesson else None,
                 "fixed": old_slot is not None and (mode == "preserve" or class_name in partners),
             }
+            allowed_rooms = (rules.get("subjectRoomRules", {})
+                             .get(requirement["subject"], {}).get("allowedRooms"))
+            if (occurrence["fixed"] and class_name not in partners and allowed_rooms
+                    and occurrence["oldRoom"] and occurrence["oldRoom"] not in allowed_rooms):
+                raise JobInputError(
+                    f"Protected lesson {occurrence['id']} uses a room forbidden by its subject rule; use rearrange mode.")
             occurrences.append(occurrence)
     return {
         "format": "rshr-draft-job",

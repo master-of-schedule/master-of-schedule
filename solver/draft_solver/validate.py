@@ -76,6 +76,10 @@ def validate_candidate(job: dict[str, Any], placements: list[dict[str, Any]]) ->
                                  or (lesson["oldRoom"] and room != lesson["oldRoom"])):
             errors.append(f"Protected lesson moved: {oid}.")
         room_rule = rooms[room]
+        required_rooms = (job["rules"].get("subjectRoomRules", {})
+                          .get(subject, {}).get("allowedRooms"))
+        if required_rooms and not classes[class_name].get("isPartner") and room not in required_rooms:
+            errors.append(f"Subject required-room rule violated by {oid}.")
         if room_rule.get("manualOnly") and not (lesson["fixed"] and lesson["oldRoom"] == room):
             errors.append(f"Manual-only room used for a new lesson: {oid}.")
         if room_rule["allowedSubjects"] and subject not in room_rule["allowedSubjects"]:

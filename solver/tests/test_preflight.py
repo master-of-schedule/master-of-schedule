@@ -78,6 +78,17 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["stats"]["groupLinkIssues"], 1)
 
+    def test_subject_room_rule_cannot_reference_room_outside_export(self):
+        export = export_fixture()
+        rules = rules_fixture()
+        rules["roomRules"]["Gym"] = {
+            "capacity": 30, "multiClass": 1,
+            "allowedSubjects": ["Mathematics"], "preferredSubjects": []}
+        rules["subjectRoomRules"] = {"Mathematics": {"allowedRooms": ["Gym"]}}
+        result = inspect_export(export, rules, "list-1")
+        self.assertEqual(result["status"], "blocked")
+        self.assertTrue(any("absent from the export" in error for error in result["errors"]))
+
     def test_fixed_partner_lesson_in_teacher_ban_blocks_before_search(self):
         export = export_fixture()
         export["classes"][0]["isPartner"] = True

@@ -94,6 +94,22 @@ class PreviewExportTests(unittest.TestCase):
         with self.assertRaisesRegex(PreviewInputError, "independent validation"):
             build_preview_export(export, rules, result, "Draft")
 
+    def test_required_subject_room_is_checked_before_preview_export(self):
+        export, rules, result = solved_fixture()
+        export["rooms"].append({"id": "gym", "shortName": "Gym",
+                                "capacity": 30, "multiClass": 1})
+        rules["roomRules"]["Gym"] = {
+            "capacity": 30, "multiClass": 1,
+            "allowedSubjects": ["Mathematics"], "preferredSubjects": []}
+        rules["subjectRoomRules"] = {"Mathematics": {"allowedRooms": ["Gym"]}}
+        job = compile_job(export, rules, "list-1", "version-1", mode="rearrange")
+        result["sourceFingerprint"] = job["sourceFingerprint"]
+        result["mode"] = "rearrange"
+        self.assertTrue(any("required-room" in error
+                            for error in validate_candidate(job, result["placements"])))
+        with self.assertRaisesRegex(PreviewInputError, "independent validation"):
+            build_preview_export(export, rules, result, "Draft")
+
     def test_supplemental_lessons_do_not_become_unlinked_in_preview(self):
         export, rules, result = solved_fixture()
         extra_rules = copy.deepcopy(rules)

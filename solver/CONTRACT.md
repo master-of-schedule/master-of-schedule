@@ -39,6 +39,9 @@ subject names.
       "manualOnly": false
     }
   },
+  "subjectRoomRules": {
+    "Physical Education": {"allowedRooms": ["Gym"]}
+  },
   "gradeSubjectRules": {
     "5": {
       "Mathematics": {
@@ -70,6 +73,15 @@ subject names.
 `allowedSubjects: []` means no subject restriction. `capacity: null`
 means no stated capacity limit. An exception changes only the named rule for
 the named teacher and class; it never waives teacher overlap or time bans.
+`subjectRoomRules` is an optional hard restriction for the school's own
+classes: every automatically assigned lesson of the named subject must use
+one of the listed room codes. The codes must exist in `roomRules`. A blank
+room's `allowedSubjects` list does not override this subject-level rule.
+Existing fixed partner-class lessons retain their rooms, including rooms
+outside this list. The independent validator checks the restriction before
+preview export. If an own-class source lesson is locked in an incompatible
+room, `preserve` mode stops with an explanation directing the user to
+`rearrange` mode.
 Each `teacherSubjectGradeDayExclusive` entry prevents a teacher from teaching
 the named subject in more than one listed grade on the same day. The field is
 optional; it applies to both primary and second teachers and is checked again

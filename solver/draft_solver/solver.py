@@ -20,14 +20,19 @@ def _grade(name: str) -> str | None:
 
 
 def _room_candidates(job: dict[str, Any], occurrence: dict[str, Any]) -> list[str]:
-    people = next((item.get("studentCount") for item in job["classes"]
-                   if item["name"] == occurrence["className"]), None)
+    school_class = next((item for item in job["classes"]
+                         if item["name"] == occurrence["className"]), {})
+    people = school_class.get("studentCount")
+    required_rooms = (job["rules"].get("subjectRoomRules", {})
+                      .get(occurrence["subject"], {}).get("allowedRooms"))
     if occurrence["groupName"] and isinstance(people, int):
         people = (people + 1) // 2
     result = []
     for room in job["rooms"]:
         code = room["shortName"]
         rule = job["rules"]["roomRules"][code]
+        if required_rooms and not school_class.get("isPartner") and code not in required_rooms:
+            continue
         if rule.get("manualOnly") and not (occurrence["fixed"] and occurrence["oldRoom"] == code):
             continue
         if rule["allowedSubjects"] and occurrence["subject"] not in rule["allowedSubjects"]:

@@ -93,6 +93,22 @@ def validate_rules(rules: Any) -> list[str]:
                 errors.append(f"Invalid {field} list for room {code}.")
         if "manualOnly" in value and not isinstance(value["manualOnly"], bool):
             errors.append(f"Invalid manualOnly flag for room {code}.")
+    subject_room_rules = rules.get("subjectRoomRules", {})
+    if not isinstance(subject_room_rules, dict):
+        errors.append("subjectRoomRules must be an object.")
+    else:
+        for subject, raw in subject_room_rules.items():
+            allowed = _record(raw).get("allowedRooms")
+            if (not isinstance(subject, str) or not subject.strip()
+                    or not isinstance(raw, dict)
+                    or not _string_list(allowed) or not allowed
+                    or len(set(allowed)) != len(allowed)
+                    or any(code not in rules["roomRules"] for code in allowed)):
+                errors.append(f"Invalid subject room rule for {subject!r}.")
+            elif any((subjects := _record(rules["roomRules"][code]).get("allowedSubjects"))
+                     and isinstance(subjects, list) and subject not in subjects
+                     for code in allowed):
+                errors.append(f"Subject room rule for {subject!r} conflicts with a room subject list.")
     for grade, subjects in rules["gradeSubjectRules"].items():
         if not isinstance(grade, str) or not re.fullmatch(r"\d+", grade) or not isinstance(subjects, dict):
             errors.append("Grade-subject rules must use numeric grade keys and object values.")
@@ -226,6 +242,9 @@ def inspect_export(export: Any, rules: Any, lesson_list_id: str,
     room_names = [item.get("shortName") for item in records["rooms"]]
     if len(set(name for name in room_names if isinstance(name, str))) != len(room_names):
         errors.append("Export rooms have duplicate or invalid short names.")
+    for subject, rule in rules.get("subjectRoomRules", {}).items():
+        if set(rule["allowedRooms"]) - set(room_names):
+            errors.append(f"Subject room rule for {subject} refers to a room absent from the export.")
     if teacher_names - set(rules["teacherRules"]):
         errors.append("Rule snapshot omits one or more exported teachers.")
     changed_bans = []

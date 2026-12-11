@@ -38,6 +38,10 @@ produces a separate human-readable comparison of the selected list with an
 existing template or technical version; it suggests only unique subject and
 teacher transfers and never changes the source.
 
+The optional policy may require a subject to use only named rooms in the
+school's own classes. This is a hard rule in both room assignment and final
+validation; fixed partner-class lessons keep their existing rooms.
+
 The first solver implements exact coverage, teacher time bans and collisions,
 class and paired-group gaps, reciprocal parallel groups, teacher daily limits, subject limits
 and required pairs, room eligibility and capacity. It has a configurable
