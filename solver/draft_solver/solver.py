@@ -285,8 +285,11 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
         model = cp_model.CpModel()
         at = {}
         by_room = defaultdict(list)
+        assigned_teacher_rooms = []
         retained_rooms = []
         subject_preferences = []
+        teacher_rooms = {teacher["name"]: teacher.get("defaultRoom")
+                         for teacher in job["teachers"]}
         for i in ids:
             lesson = occurrences[i]
             candidates = _room_candidates(job, lesson)
@@ -300,6 +303,9 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
                 at[i, room] = var
                 by_room[room].append((i, var))
                 variables.append(var)
+                if room == (teacher_rooms.get(lesson["teacher"])
+                            or teacher_rooms.get(lesson.get("teacher2"))):
+                    assigned_teacher_rooms.append(var)
                 if room == lesson["oldRoom"]:
                     retained_rooms.append(var)
                 if lesson["subject"] in job["rules"]["roomRules"][room]["preferredSubjects"]:
@@ -324,8 +330,11 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
                     if size is not None:
                         loads.append(((size + 1) // 2 if occurrences[i]["groupName"] else size) * var)
                 model.Add(sum(loads) <= rule["capacity"])
-        # One retained room outweighs every subject preference in this slot.
-        model.Maximize((len(ids) + 1) * sum(retained_rooms) + sum(subject_preferences))
+        # A teacher's own room wins when feasible; hard room rules still govern.
+        priority = len(ids) + 1
+        model.Maximize(priority * priority * sum(assigned_teacher_rooms)
+                       + priority * sum(retained_rooms)
+                       + sum(subject_preferences))
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = max(0.1, seconds)
         solver.parameters.num_search_workers = 4

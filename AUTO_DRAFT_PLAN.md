@@ -1,5 +1,11 @@
 # Automatic draft timetable: implementation plan
 
+## Product boundary and follow-up
+
+The draft solver remains an experimental companion to the daily timetable editor. Its rule model, quality work, and delivery gates are tracked here; editor reliability fixes are tracked in the main app roadmap and changelog. Once the solver is validated, assess whether the workload editor, solver, and timetable editor benefit from a common package and simpler data exchange. Keep the standalone browser timetable editor fully supported because installing executable programs may require administrator access on school computers. A package is a future design question, not a prerequisite for the current prototype.
+
+The latest edited draft was considered usable. The next solver quality change is to prefer a teacher's assigned room when it is available and permitted; this remains a soft preference below all mandatory room constraints. The editor's group-room picker and browser save state are separate main-app issues.
+
 Status: native companion core in progress on a feature branch. Its commands are experimental; the Windows CI package and synthetic executable smoke test passed, while Windows 10 without Python and live web import remain unverified. No generator has been added to the app. The group-name editor fix passed a user-run check in a separate browser session on 2026-12-09.
 
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.

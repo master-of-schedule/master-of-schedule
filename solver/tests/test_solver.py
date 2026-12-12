@@ -46,6 +46,36 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["placements"][0]["room"], "-101-")
 
+    def test_teacher_room_outranks_old_room_when_both_are_available(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        export["teachers"][0]["defaultRoom"] = "-102-"
+        export["rooms"].append({"id": "room-2", "shortName": "-102-",
+                                "capacity": 30, "multiClass": 1})
+        rules = rules_fixture()
+        rules["roomRules"]["-102-"] = {"capacity": 30, "multiClass": 1,
+            "allowedSubjects": ["Mathematics"], "preferredSubjects": []}
+
+        _, result = solve(export, rules, version_id="version-1", mode="rearrange")
+
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["placements"][0]["room"], "-102-")
+
+    def test_teacher_room_does_not_override_room_subject_rule(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        export["teachers"][0]["defaultRoom"] = "-102-"
+        export["rooms"].append({"id": "room-2", "shortName": "-102-",
+                                "capacity": 30, "multiClass": 1})
+        rules = rules_fixture()
+        rules["roomRules"]["-102-"] = {"capacity": 30, "multiClass": 1,
+            "allowedSubjects": ["Literature"], "preferredSubjects": []}
+
+        _, result = solve(export, rules, version_id="version-1", mode="rearrange")
+
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["placements"][0]["room"], "-101-")
+
     def test_teacher_ban_blocks_monday_placement(self):
         export = export_fixture()
         export["teachers"][0]["bans"] = {"Пн": list(range(1, 9))}
