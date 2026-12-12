@@ -347,12 +347,14 @@ export function EditorPage() {
   const handleSaveJson = useCallback(async () => {
     try {
       const snapshot = useScheduleStore.getState();
-      const json = await exportToJson(captureEditorBackup(snapshot));
-      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
+      const result = await saveJsonFile(
+        () => exportToJson(captureEditorBackup(snapshot)),
+        formatTimetableJsonFilename(new Date()),
+      );
       if (result === 'cancelled') return;
       if (result === 'saved') markJsonSaved(snapshot.revision);
       showToast(
-        result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
+        result === 'saved' ? 'Файл сохранён' : 'Скачивание началось; подтвердите сохранение в браузере',
         result === 'saved' ? 'success' : 'info'
       );
     } catch (err) {
