@@ -18,6 +18,7 @@ import type {
 import { DAYS, LESSON_NUMBERS } from '@/types';
 import { forEachSlotAt } from './traversal';
 import { getSlotLessons } from './schedule';
+import { classRoomStudentCount } from './roomPickerStudentCount';
 
 /**
  * Result of checking if a lesson can be assigned
@@ -525,10 +526,10 @@ function hasRoomConflict(
   const classNames = [...new Set(assignments.map(assignment => assignment.className))];
   if (classNames.length > (room.multiClass ?? 1)) return true;
   if (!room.capacity) return false;
-  const studentCount = classNames.reduce(
-    (total, className) => total + (classStudentCounts.get(className) ?? 0),
-    0
-  );
+  const studentCount = classNames.reduce((total, className) => total + classRoomStudentCount(
+    classStudentCounts.get(className),
+    assignments.filter(assignment => assignment.className === className).map(assignment => assignment.lesson),
+  ), 0);
   return studentCount > room.capacity;
 }
 

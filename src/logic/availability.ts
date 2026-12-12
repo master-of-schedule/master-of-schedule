@@ -17,6 +17,7 @@ import { isTeacherFree } from './validation';
 import { getUnscheduledLessons } from './counting';
 import { findRequirementForScheduledLesson } from './lessonRequirementMatching';
 import { getRequirementIdentityKey, getScheduledLessonIdentityKey } from './lessonIdentity';
+import { classRoomStudentCount } from './roomPickerStudentCount';
 
 function getRoomClassesAtSlot(
   schedule: Schedule,
@@ -35,36 +36,62 @@ function getRoomClassesAtSlot(
 }
 
 /**
- * Count total student count per room at a specific slot.
- * Used for capacity validation.
+ * Count students per class and room at a slot. One group represents half a
+ * class, while two distinct groups or a whole-class lesson represent all of it.
  */
+interface RoomClassOccupancy {
+  count: number;
+  groups: Set<string>;
+}
+
 function getRoomStudentCount(
   schedule: Schedule,
   classes: SchoolClass[],
   day: Day,
   lessonNum: LessonNumber
-): Map<string, number> {
-  const studentCounts = new Map<string, number>();
-  const classMap = new Map(classes.map(c => [c.name, c.studentCount ?? 0]));
-  // Track which classes are already counted per room to avoid double-counting
-  // (e.g. two group lessons of 11б in the same room share the same 29 students)
-  const countedClasses = new Map<string, Set<string>>();
+): Map<string, Map<string, RoomClassOccupancy>> {
+  const groupedLessons = new Map<string, Map<string, { group?: string }[]>>();
   forEachSlotAt(schedule, day, lessonNum, (className, lessons) => {
     for (const lesson of lessons) {
-      if (lesson.room) {
-        if (!countedClasses.has(lesson.room)) countedClasses.set(lesson.room, new Set());
-        const counted = countedClasses.get(lesson.room)!;
-        if (!counted.has(className)) {
-          counted.add(className);
-          studentCounts.set(
-            lesson.room,
-            (studentCounts.get(lesson.room) ?? 0) + (classMap.get(className) ?? 0)
-          );
-        }
-      }
+      if (!lesson.room) continue;
+      if (!groupedLessons.has(lesson.room)) groupedLessons.set(lesson.room, new Map());
+      const byClass = groupedLessons.get(lesson.room)!;
+      if (!byClass.has(className)) byClass.set(className, []);
+      byClass.get(className)!.push(lesson);
     }
   });
+  const classSizes = new Map(classes.map(c => [c.name, c.studentCount]));
+  const studentCounts = new Map<string, Map<string, RoomClassOccupancy>>();
+  for (const [room, byClass] of groupedLessons) {
+    studentCounts.set(room, new Map([...byClass].map(([className, lessons]) => [
+      className, {
+        count: classRoomStudentCount(classSizes.get(className), lessons),
+        groups: new Set(lessons.map(lesson => lesson.group).filter((group): group is string => !!group)),
+      },
+    ])));
+  }
   return studentCounts;
+}
+
+function roomCountAfterAssignment(
+  counts: Map<string, Map<string, RoomClassOccupancy>>,
+  roomName: string,
+  classes: SchoolClass[],
+  studentCount: number,
+  targetClassName?: string,
+  targetGroup?: string,
+): number {
+  const byClass = counts.get(roomName) ?? new Map<string, RoomClassOccupancy>();
+  const existingTotal = [...byClass.values()].reduce((sum, occupancy) => sum + occupancy.count, 0);
+  if (!targetClassName) return existingTotal + studentCount;
+  const existingClass = byClass.get(targetClassName);
+  if (targetGroup && existingClass?.groups.has(targetGroup)) return existingTotal;
+  const alreadyCounted = existingClass?.count ?? 0;
+  const fullClassCount = classes.find(item => item.name === targetClassName)?.studentCount;
+  const newClassCount = fullClassCount == null
+    ? alreadyCounted + studentCount
+    : Math.min(fullClassCount, alreadyCounted + studentCount);
+  return existingTotal - alreadyCounted + newClassCount;
 }
 
 /**
@@ -100,6 +127,7 @@ export function getAvailableRooms(
   classes?: SchoolClass[],
   studentCount?: number,
   targetClassName?: string,
+  targetGroup?: string,
 ): Room[] {
   const roomClasses = getRoomClassesAtSlot(schedule, day, lessonNum);
 
@@ -120,8 +148,7 @@ export function getAvailableRooms(
     if (currentUsage < maxUsage || targetAlreadyCounted) {
       // Check student capacity if both classes and studentCount provided
       if (studentCounts && studentCount != null && room.capacity) {
-        const existingStudents = studentCounts.get(room.shortName) ?? 0;
-        if (existingStudents + (targetAlreadyCounted ? 0 : studentCount) > room.capacity) {
+        if (roomCountAfterAssignment(studentCounts, room.shortName, classes!, studentCount, targetClassName, targetGroup) > room.capacity) {
           continue;
         }
       }
@@ -145,6 +172,7 @@ export function isRoomAvailable(
   classes?: SchoolClass[],
   studentCount?: number,
   targetClassName?: string,
+  targetGroup?: string,
 ): boolean {
   const room = Object.values(rooms).find(r => r.shortName === roomShortName);
   if (!room) return false;
@@ -159,8 +187,7 @@ export function isRoomAvailable(
   // Check student capacity if both classes and studentCount provided
   if (classes && studentCount != null && room.capacity) {
     const studentCounts = getRoomStudentCount(schedule, classes, day, lessonNum);
-    const existingStudents = studentCounts.get(roomShortName) ?? 0;
-    if (existingStudents + (targetAlreadyCounted ? 0 : studentCount) > room.capacity) return false;
+    if (roomCountAfterAssignment(studentCounts, roomShortName, classes, studentCount, targetClassName, targetGroup) > room.capacity) return false;
   }
 
   return true;

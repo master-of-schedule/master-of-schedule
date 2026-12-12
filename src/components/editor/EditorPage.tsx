@@ -395,9 +395,10 @@ export function EditorPage() {
 
         // Check room availability
         if (lesson.room) {
-          const targetStudentCount = req.type === 'group'
-            ? undefined
-            : classes.find(c => c.name === currentClass)?.studentCount;
+          const targetStudentCount = roomPickerStudentCount(
+            classes.find(c => c.name === currentClass)?.studentCount,
+            req,
+          );
           const roomFree = isRoomAvailable(schedule, rooms, lesson.room, day, lessonNum, classes, targetStudentCount, currentClass);
           if (!roomFree) {
             let occupant = '';
@@ -857,6 +858,7 @@ export function EditorPage() {
           preferredRoom={selectedLesson ? teachers[selectedLesson.teacher]?.defaultRoom : undefined}
           studentCount={roomPickerStudentCount(currentClassStudentCount, selectedLesson)}
           targetClassName={currentClass ?? undefined}
+          targetGroup={selectedLesson?.type === 'group' ? selectedLesson.classOrGroup : undefined}
           allowUnavailable={roomDialogData.forceOverride}
         />
       )}
@@ -871,8 +873,12 @@ export function EditorPage() {
           lessonNum={changeRoomDialogData.lessonNum}
           preferredSubject={changeRoomDialogData.subject}
           preferredRoom={teachers[changeRoomDialogData.teacher]?.defaultRoom}
-          studentCount={changeRoomDialogData.isGroup ? undefined : currentClassStudentCount}
+          studentCount={roomPickerStudentCount(
+            currentClassStudentCount,
+            changeRoomDialogData.isGroup ? { type: 'group' } : undefined,
+          )}
           targetClassName={currentClass ?? undefined}
+          targetGroup={currentClass ? schedule[currentClass]?.[changeRoomDialogData.day]?.[changeRoomDialogData.lessonNum]?.lessons[changeRoomDialogData.lessonIndex]?.group : undefined}
         />
       )}
 
@@ -891,6 +897,7 @@ export function EditorPage() {
           preferredRoom={teachers[movingLesson.lesson.teacher]?.defaultRoom}
           studentCount={roomPickerStudentCount(currentClassStudentCount, movingLesson.lesson)}
           targetClassName={currentClass ?? undefined}
+          targetGroup={movingLesson.lesson.group}
           allowUnavailable={moveRoomDialogData.forceOverride}
         />
       )}
