@@ -826,6 +826,36 @@ describe('getAvailableRooms with capacity', () => {
     { id: 'c2', name: '10б', studentCount: 25 },
   ];
 
+  it('allows a group room below full class capacity when no class-size count is supplied', () => {
+    const rooms: Record<string, Room> = {
+      '-216-': { id: 'group-room', fullName: '216', shortName: '-216-', capacity: 24 },
+    };
+    const classes: SchoolClass[] = [{ id: 'class-a', name: '8A', studentCount: 26 }];
+
+    expect(getAvailableRooms({}, rooms, 'Ср', 5, classes, undefined, '8A')
+      .map(room => room.shortName)).toContain('-216-');
+    expect(getAvailableRooms({}, rooms, 'Ср', 5, classes, 26, '8A'))
+      .toHaveLength(0);
+  });
+
+  it('does not count the target class twice when another group already uses the room', () => {
+    const schedule: Schedule = {
+      '8A': { 'Ср': { 5: { lessons: [
+        { id: 'lesson-a', requirementId: 'req-a', subject: 'Language',
+          teacher: 'Teacher A', group: '8A (1)', room: '-216-' },
+      ] } } },
+    };
+    const rooms: Record<string, Room> = {
+      '-216-': { id: 'group-room', fullName: '216', shortName: '-216-', capacity: 26 },
+    };
+    const classes: SchoolClass[] = [{ id: 'class-a', name: '8A', studentCount: 26 }];
+
+    expect(getAvailableRooms(schedule, rooms, 'Ср', 5, classes, 26, '8A')
+      .map(room => room.shortName)).toContain('-216-');
+    expect(isRoomAvailable(schedule, rooms, '-216-', 'Ср', 5, classes, 26, '8A'))
+      .toBe(true);
+  });
+
   it('excludes room when class student count exceeds capacity', () => {
     const schedule: Schedule = {};
     const rooms: Record<string, Room> = {

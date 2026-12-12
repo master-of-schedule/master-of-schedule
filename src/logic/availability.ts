@@ -121,7 +121,7 @@ export function getAvailableRooms(
       // Check student capacity if both classes and studentCount provided
       if (studentCounts && studentCount != null && room.capacity) {
         const existingStudents = studentCounts.get(room.shortName) ?? 0;
-        if (existingStudents + studentCount > room.capacity) {
+        if (existingStudents + (targetAlreadyCounted ? 0 : studentCount) > room.capacity) {
           continue;
         }
       }
@@ -160,7 +160,7 @@ export function isRoomAvailable(
   if (classes && studentCount != null && room.capacity) {
     const studentCounts = getRoomStudentCount(schedule, classes, day, lessonNum);
     const existingStudents = studentCounts.get(roomShortName) ?? 0;
-    if (existingStudents + studentCount > room.capacity) return false;
+    if (existingStudents + (targetAlreadyCounted ? 0 : studentCount) > room.capacity) return false;
   }
 
   return true;

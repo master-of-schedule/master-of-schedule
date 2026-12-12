@@ -50,6 +50,7 @@ import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
 import { useActiveRequirements } from '@/hooks/useActiveRequirements';
 import { formatTimetableJsonFilename } from '@/utils/dateFormat';
+import { roomPickerStudentCount } from '@/logic/roomPickerStudentCount';
 import styles from './EditorPage.module.css';
 
 export function EditorPage() {
@@ -124,13 +125,12 @@ export function EditorPage() {
   const [cleanupDeletionIds, setCleanupDeletionIds] = useState<Set<string>>(() => new Set());
   const { showToast } = useToast();
 
-  // Student count for current class (used for room capacity validation)
-  // For group lessons, skip capacity check (any group fits any room)
+  // The class size is independent of the current selection; each room picker
+  // applies the policy for the lesson it is actually placing or moving.
   const currentClassStudentCount = useMemo(() => {
     if (!currentClass) return undefined;
-    if (selectedLesson?.type === 'group') return undefined;
     return classes.find(c => c.name === currentClass)?.studentCount;
-  }, [currentClass, classes, selectedLesson]);
+  }, [currentClass, classes]);
 
   // Contextual hint based on current editor state
   const hintText = useMemo(() => {
@@ -853,7 +853,7 @@ export function EditorPage() {
           lessonNum={roomDialogData.lessonNum}
           preferredSubject={selectedLesson?.subject}
           preferredRoom={selectedLesson ? teachers[selectedLesson.teacher]?.defaultRoom : undefined}
-          studentCount={currentClassStudentCount}
+          studentCount={roomPickerStudentCount(currentClassStudentCount, selectedLesson)}
           targetClassName={currentClass ?? undefined}
           allowUnavailable={roomDialogData.forceOverride}
         />
@@ -887,7 +887,7 @@ export function EditorPage() {
           lessonNum={moveRoomDialogData.lessonNum}
           preferredSubject={movingLesson.lesson.subject}
           preferredRoom={teachers[movingLesson.lesson.teacher]?.defaultRoom}
-          studentCount={currentClassStudentCount}
+          studentCount={roomPickerStudentCount(currentClassStudentCount, movingLesson.lesson)}
           targetClassName={currentClass ?? undefined}
           allowUnavailable={moveRoomDialogData.forceOverride}
         />
