@@ -35,6 +35,21 @@ The earlier hour-long search returned zero placements. The staged search recover
 
 A separate CLI run verified real Ctrl+C during native optimization. Its first time-search slice expired, and it saved a complete draft after 179.4 seconds on the second attempt. Ctrl+C returned the saved draft as the final result with the cancellation reason. First-result latency varies between runs.
 
+### Targeted repair from the original timetable
+
+Two private probes used the same original December input, approved rules, and 104 protected placements as the staged run. Both kept existing times pinned on selected class-days and assigned rooms across the whole timetable. One began with 187 of 190 source class-days pinned and released pins as CP-SAT identified conflicting sets. It exhausted nearly 15 minutes without a complete result after 95 diagnostic rounds. The other first opened days implicated in source conflicts, including subject limits and missing required pairs. It started with 107 class-days pinned and reached feasibility with 86 still pinned. Additional pin releases were based on the time model, which retained every mandatory rule throughout. [OR-Tools assumptions and infeasibility reporting](https://or-tools.github.io/docs/cpp/cp__model__solver_8cc_source.html)
+
+The screened probe saved its first validated draft at 5:50 and finished at 8:55. It produced all 1,562 placements. Independent validation and the RSHR check confirmed zero class gaps, zero group gaps, and zero unplaced lessons.
+
+| Candidate | Time moves | Room changes | Teacher gaps |
+|---|---:|---:|---:|
+| Screened repair at 8:55 | 167 | 88 | 189 |
+| Whole-grid staged search at the same cutoff | 627 | 103 | 191 |
+| Whole-grid staged search at 60:00 | 251 | 79 | 181 |
+| Prior room-only preview | 120 | 76 | 183 |
+
+This benchmark supports a screened repair option for revisions of an existing timetable. Keep the staged feasibility search available for situations where the repair scope is unproductive. The probes partly overlapped on one machine, so the timings are observations from this input. The screened prototype needs validation on a second real input and a product-level budget for widening the repair scope.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.
