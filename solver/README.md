@@ -12,7 +12,7 @@ Install for local development with Python 3.11 or newer:
 python -m pip install -e ./solver
 python -m unittest discover -s solver/tests -v
 python -m draft_solver.cli inspect --export timetable.json --rules rules.json --lesson-list-id LIST_ID
-python -m draft_solver.cli solve --export timetable.json --rules rules.json --lesson-list-id LIST_ID --output draft-result.json --max-seconds 3600
+python -m draft_solver.cli solve --export timetable.json --rules rules.json --lesson-list-id LIST_ID --output draft-result.json --checkpoint-dir draft-checkpoint --max-seconds 3600 2> draft-progress.jsonl
 python -m draft_solver.cli prepare-rules --export timetable.json --teachers teachers.xlsx --rooms rooms.xlsx --parallels grades.xlsx --output rules.json --review rules-review.json
 python -m draft_solver.cli review-input --export timetable.json --lesson-list-id LIST_ID --version-id VERSION_ID --rule-review rules-review.json --output input-review.md
 python -m draft_solver.cli preview-export --export timetable.json --rules rules.json --result draft-result.json --name "Пробный черновик" --output preview-timetable.json
@@ -27,6 +27,16 @@ the rule snapshot explicitly cover lessons outside the selected list.
 If inspection shows old IDs with unique exact matches, use
 `--reconcile-stale-ids` to include them. The result records every such mapping.
 Unknown or ambiguous lessons still block the calculation.
+
+The time limit covers finding lesson times, assigning rooms, and improving the
+draft. A feasibility pass starts with all mandatory rules and reserves time to
+check rooms. Once there is a complete validated draft, the solver uses the
+remaining time to improve it. It reports phase changes and candidate summaries
+as JSON lines on standard error. With `--checkpoint-dir`, the solver writes
+`best.json` in a new directory as soon as validation passes and replaces it
+atomically when it finds a better result. This file can be used with
+`preview-export`, including if the calculation is interrupted. Keep the final
+`--output` path separate from the checkpoint files.
 
 `prepare-rules` takes the teacher, room and grade-band spreadsheets in the
 layouts supplied for this feature. It checks all teacher names and room codes
@@ -47,8 +57,7 @@ class and paired-group gaps, reciprocal parallel groups, teacher daily limits, s
 and required pairs, room eligibility and capacity. It has a configurable
 search time and an independent final validator. Its quality objective is
 preliminary. Advisory teacher limits and gap preferences are stored but not
-yet optimised. A result preview, partial-result search, progress updates,
-dedicated web import, in-app rule storage and editing, and Windows packaging
+yet optimised. Dedicated web import, in-app rule storage and editing, and Windows packaging
 verification remain before anyone can use it in the production workflow.
 The optional policy can also restrict a teacher to one listed grade per day
 for a named subject; the validator checks this after solving.

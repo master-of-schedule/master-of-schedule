@@ -5,13 +5,33 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 from ortools.sat.python import cp_model
 
 from .preflight import DAYS
-from .quality import polish_teacher_gaps
+from .quality import polish_teacher_gaps, teacher_gap_count
 from .validate import validate_candidate
+
+
+def _solve_cp(solver: cp_model.CpSolver, model: cp_model.CpModel):
+    # CP-SAT's native SIGINT handler can return UNKNOWN and swallow Ctrl+C.
+    # Keep Python's main thread available to stop the active native search.
+    solver.parameters.catch_sigint_signal = False
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        search = executor.submit(solver.Solve, model)
+        try:
+            while not wait((search,), timeout=0.1).done:
+                pass
+        except KeyboardInterrupt:
+            search.cancel()
+            while not search.done():
+                solver.StopSearch()
+                wait((search,), timeout=0.05)
+            raise
+        return search.result()
 
 
 def _grade(name: str) -> str | None:
@@ -43,7 +63,7 @@ def _room_candidates(job: dict[str, Any], occurrence: dict[str, Any]) -> list[st
     return result
 
 
-def _time_model(job: dict[str, Any]):
+def _time_model(job: dict[str, Any], room_choices: dict[int, list[str]] | None = None):
     model = cp_model.CpModel()
     occurrences = job["occurrences"]
     rules = job["rules"]
@@ -113,6 +133,9 @@ def _time_model(job: dict[str, Any]):
             by_teacher_class[teacher, lesson["className"]].append(i)
             if grade:
                 by_teacher_subject_grade[teacher, lesson["subject"], grade].append(i)
+
+    if room_choices is not None:
+        _limit_single_room_loads(model, job, at, room_choices)
 
     occupied = {}
     for (class_name, slot), entries in by_class_slot.items():
@@ -275,26 +298,79 @@ def _time_model(job: dict[str, Any]):
     return model, at, None
 
 
-def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
+def _eligible_rooms(job: dict[str, Any]) -> dict[int, list[str]]:
+    choices = {}
+    for i, lesson in enumerate(job["occurrences"]):
+        rooms = _room_candidates(job, lesson)
+        if lesson["fixed"] and lesson["oldRoom"]:
+            rooms = [room for room in rooms if room == lesson["oldRoom"]]
+        choices[i] = rooms
+    return choices
+
+
+def _room_load(lesson: dict[str, Any], sizes: dict[str, int | None]) -> int:
+    size = sizes.get(lesson["className"]) or 0
+    return (size + 1) // 2 if lesson["groupName"] else size
+
+
+def _limit_single_room_loads(model, job, at, room_choices):
+    """Project unavoidable room use into the time model."""
+    sizes = {item["name"]: item.get("studentCount") for item in job["classes"]}
+    forced = defaultdict(list)
+    for (i, slot), var in at.items():
+        if len(room_choices[i]) == 1:
+            forced[room_choices[i][0], slot].append((job["occurrences"][i], var))
+    for (room, slot), entries in forced.items():
+        rule = job["rules"]["roomRules"][room]
+        capacity = rule["capacity"]
+        if capacity is not None:
+            loads = [(_room_load(lesson, sizes), var) for lesson, var in entries]
+            if sum(load for load, _ in loads) > capacity:
+                model.Add(sum(load * var for load, var in loads) <= capacity)
+        classes = defaultdict(list)
+        for lesson, var in entries:
+            classes[lesson["className"]].append(var)
+        if len(classes) > rule["multiClass"]:
+            uses = []
+            for variables in classes.values():
+                if len(variables) == 1:
+                    uses.append(variables[0])
+                else:
+                    used = model.NewBoolVar(f"forced_room_{room}_{slot}_{len(uses)}")
+                    model.AddMaxEquality(used, variables)
+                    uses.append(used)
+            model.Add(sum(uses) <= rule["multiClass"])
+
+
+def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float, *,
+                  room_choices: dict[int, list[str]] | None = None, workers: int = 4):
+    deadline = time.monotonic() + seconds
     occurrences = job["occurrences"]
+    if room_choices is None:
+        room_choices = _eligible_rooms(job)
+    teacher_rooms = {teacher["name"]: teacher.get("defaultRoom")
+                     for teacher in job["teachers"]}
+    class_sizes = {item["name"]: item.get("studentCount") for item in job["classes"]}
     by_slot = defaultdict(list)
     for i, slot in chosen.items():
         by_slot[slot].append(i)
     rooms = {}
-    for slot, ids in by_slot.items():
+    # Check the slots with the fewest options first, so room feedback arrives sooner.
+    weakest_first = sorted(by_slot, key=lambda slot: (
+        sum(len(room_choices[i]) for i in by_slot[slot]) / len(by_slot[slot]), slot))
+    for index, slot in enumerate(weakest_first):
+        if time.monotonic() >= deadline:
+            return None, slot, False
+        ids = by_slot[slot]
         model = cp_model.CpModel()
         at = {}
         by_room = defaultdict(list)
         assigned_teacher_rooms = []
         retained_rooms = []
         subject_preferences = []
-        teacher_rooms = {teacher["name"]: teacher.get("defaultRoom")
-                         for teacher in job["teachers"]}
         for i in ids:
             lesson = occurrences[i]
-            candidates = _room_candidates(job, lesson)
-            if lesson["fixed"] and lesson["oldRoom"]:
-                candidates = [room for room in candidates if room == lesson["oldRoom"]]
+            candidates = room_choices[i]
             if not candidates:
                 return None, slot, True
             variables = []
@@ -323,63 +399,186 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float):
                 class_uses.append(used)
             model.Add(sum(class_uses) <= rule["multiClass"])
             if rule["capacity"] is not None:
-                class_sizes = {item["name"]: item.get("studentCount") for item in job["classes"]}
-                loads = []
-                for i, var in entries:
-                    size = class_sizes.get(occurrences[i]["className"])
-                    if size is not None:
-                        loads.append(((size + 1) // 2 if occurrences[i]["groupName"] else size) * var)
+                loads = [_room_load(occurrences[i], class_sizes) * var for i, var in entries]
                 model.Add(sum(loads) <= rule["capacity"])
         # A teacher's own room wins when feasible; hard room rules still govern.
         priority = len(ids) + 1
         model.Maximize(priority * priority * sum(assigned_teacher_rooms)
                        + priority * sum(retained_rooms)
                        + sum(subject_preferences))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, slot, False
         solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max(0.1, seconds)
-        solver.parameters.num_search_workers = 4
-        status = solver.Solve(model)
+        solver.parameters.max_time_in_seconds = remaining / (len(weakest_first) - index)
+        solver.parameters.num_search_workers = workers
+        status = _solve_cp(solver, model)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             return None, slot, status == cp_model.INFEASIBLE
         rooms.update({i: room for (i, room), var in at.items() if solver.Value(var)})
     return rooms, None, True
 
 
+def _candidate_quality(job: dict[str, Any], placements: list[dict[str, Any]]) -> dict[str, int]:
+    occurrences = {lesson["id"]: lesson for lesson in job["occurrences"]}
+    teacher_rooms = {teacher["name"]: teacher.get("defaultRoom") for teacher in job["teachers"]}
+    own_classes = {item["name"] for item in job["classes"] if not item.get("isPartner")}
+    starts = {}
+    moves = room_changes = home_rooms = preference_misses = 0
+    for row in placements:
+        lesson = occurrences[row["occurrenceId"]]
+        day, period = divmod(row["slot"], 8)
+        name = lesson["className"]
+        rule = job["rules"]["gradeSubjectRules"].get(_grade(name), {}).get(lesson["subject"], {})
+        if name in own_classes:
+            starts[name, day] = min(starts.get((name, day), period), period)
+        moves += lesson["oldSlot"] is not None and row["slot"] != lesson["oldSlot"]
+        room_changes += bool(lesson["oldRoom"]) and row["room"] != lesson["oldRoom"]
+        home_rooms += row["room"] == (teacher_rooms.get(lesson["teacher"])
+                                      or teacher_rooms.get(lesson["teacher2"]))
+        if rule.get("preferredDays"):
+            preference_misses += DAYS[day] not in rule["preferredDays"]
+        if rule.get("preferredPeriods"):
+            preference_misses += period + 1 not in rule["preferredPeriods"]
+    return {"timeMoves": moves, "roomChanges": room_changes, "assignedTeacherRooms": home_rooms,
+            "teacherGaps": teacher_gap_count(occurrences, placements),
+            "lateStarts": sum(period > 0 for period in starts.values()),
+            "timePreferenceMisses": preference_misses}
+
+
+def _quality_rank(quality: dict[str, int]) -> tuple[int, ...]:
+    # Keep the existing time-objective weights and charge a teacher gap as one move.
+    return (100 * (quality["timeMoves"] + quality["teacherGaps"])
+            + 10 * quality["lateStarts"] + quality["timePreferenceMisses"],
+            quality["teacherGaps"], -quality["assignedTeacherRooms"], quality["roomChanges"])
+
+
 def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
-              workers: int = 4, max_room_retries: int = 100) -> dict[str, Any]:
-    """Find a complete, room-assigned timetable or return a truthful non-result."""
+              workers: int = 4, max_room_retries: int = 100,
+              progress: Callable[[dict[str, Any]], None] | None = None,
+              checkpoint: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+    """Find a complete timetable and preserve it while searching for improvements."""
     start = time.monotonic()
-    model, at, error = _time_model(job)
-    if error:
-        return {"status": "infeasible", "reason": error, "placements": []}
-    attempts = 0
-    while attempts < max_room_retries and time.monotonic() - start < max_seconds:
-        attempts += 1
-        solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max(0.1, max_seconds - (time.monotonic() - start))
-        solver.parameters.num_search_workers = workers
-        status = solver.Solve(model)
-        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            return {"status": "infeasible" if status == cp_model.INFEASIBLE else "unknown",
-                    "reason": solver.StatusName(status), "placements": [], "attempts": attempts}
-        chosen = {i: slot for (i, slot), var in at.items() if solver.Value(var)}
-        rooms, bad_slot, proven = _assign_rooms(job, chosen, max_seconds - (time.monotonic() - start))
-        if rooms is not None:
-            placements = [{"occurrenceId": job["occurrences"][i]["id"],
-                           "slot": chosen[i], "room": rooms[i]}
-                          for i in range(len(job["occurrences"]))]
-            violations = validate_candidate(job, placements)
+    deadline = start + max_seconds
+    attempts = room_retries = 0
+    first_valid = None
+    best = None
+
+    def report(event, **details):
+        if progress is not None:
+            progress({"event": event, "elapsedSeconds": round(time.monotonic() - start, 3),
+                      "attempt": attempts, **details})
+
+    def finish(status, reason, **details):
+        result = best or {"status": status, "placements": []}
+        report("finished", status=result["status"], reason=reason)
+        return {**result, **details, "attempts": attempts, "roomRetries": room_retries,
+                "elapsedSeconds": round(time.monotonic() - start, 3),
+                "stopReason": reason, **({"reason": reason} if best is None else {})}
+
+    def consider(placements, source, quality=None):
+        nonlocal best, first_valid
+        violations = validate_candidate(job, placements)
+        if violations:
+            report("candidateRejected", phase=source, violationCount=len(violations))
+            return violations
+        measures = _candidate_quality(job, placements)
+        if best is None or _quality_rank(measures) < _quality_rank(best["quality"]):
+            elapsed = round(time.monotonic() - start, 3)
+            if first_valid is None:
+                first_valid = elapsed
+            best = {"status": "complete", "placements": placements, "quality": {**(quality or {}), **measures},
+                    "firstValidSeconds": first_valid, "bestValidSeconds": elapsed}
+            if checkpoint is not None:
+                checkpoint({**best, "attempts": attempts, "roomRetries": room_retries,
+                            "elapsedSeconds": elapsed})
+            report("bestValidated", phase=source, firstValidSeconds=first_valid,
+                   placementCount=len(placements), quality=measures)
+        return []
+
+    try:
+        report("started", maxSeconds=max_seconds, workers=workers)
+        room_choices = _eligible_rooms(job)
+        if any(not rooms for rooms in room_choices.values()):
+            return finish("infeasible", "At least one lesson has no eligible room.")
+        optimized_model, at, error = _time_model(job, room_choices)
+        if error:
+            return finish("infeasible", error)
+        feasibility_model = optimized_model.Clone()
+        feasibility_model.ClearObjective()
+        report("modelReady", occurrences=len(room_choices))
+        time_slice = 120.0
+        while (remaining := deadline - time.monotonic()) > 0:
+            attempts += 1
+            phase = "feasibility" if best is None else "optimization"
+            model = feasibility_model if best is None else optimized_model
+            if best is not None:
+                model.ClearHints()
+                slots = {row["occurrenceId"]: row["slot"] for row in best["placements"]}
+                for (i, slot), var in at.items():
+                    model.AddHint(var, int(slot == slots[job["occurrences"][i]["id"]]))
+            # Keep part of the remaining budget available to test rooms.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time_budget = min(time_slice, remaining - min(20.0, remaining / 4))
+            report("timeSearchStarted", phase=phase, budgetSeconds=round(time_budget, 3))
+            solver = cp_model.CpSolver()
+            solver.parameters.max_time_in_seconds = time_budget
+            solver.parameters.num_search_workers = workers
+            solver.parameters.random_seed = attempts
+            status = _solve_cp(solver, model)
+            report("timeSearchFinished", phase=phase, status=solver.StatusName(status),
+                   wallSeconds=round(solver.WallTime(), 3))
+            if status == cp_model.INFEASIBLE:
+                return finish("infeasible", "Time model proved infeasible.")
+            if status == cp_model.MODEL_INVALID:
+                return finish("unknown", "Time model is invalid.")
+            if status == cp_model.UNKNOWN:
+                time_slice = min(600.0, 2 * time_slice)
+                continue
+            if phase == "optimization":
+                time_slice = min(600.0, 2 * time_slice)
+
+            chosen = {i: slot for (i, slot), var in at.items() if solver.Value(var)}
+            for room_slice in (30.0, 90.0):
+                room_budget = min(room_slice, deadline - time.monotonic())
+                if room_budget <= 0:
+                    return finish("unknown", "Time limit reached.")
+                report("roomSearchStarted", phase=phase, budgetSeconds=round(room_budget, 3))
+                rooms, bad_slot, proven = _assign_rooms(
+                    job, chosen, room_budget, room_choices=room_choices, workers=workers)
+                room_status = "assigned" if rooms is not None else "infeasible" if proven else "timeout"
+                report("roomSearchFinished", phase=phase, status=room_status, slot=bad_slot)
+                if rooms is not None or proven:
+                    break
+            if rooms is None:
+                room_retries += 1
+                if proven:
+                    blocked = [at[i, bad_slot] for i in chosen if chosen[i] == bad_slot]
+                    optimized_model.Add(sum(blocked) <= len(blocked) - 1)
+                    if phase == "feasibility":
+                        feasibility_model.Add(sum(blocked) <= len(blocked) - 1)
+                if room_retries >= max_room_retries:
+                    return finish("unknown", "Room-retry limit reached.")
+                continue
+
+            placements = [{"occurrenceId": lesson["id"], "slot": chosen[i], "room": rooms[i]}
+                          for i, lesson in enumerate(job["occurrences"])]
+            violations = consider(placements, phase)
             if violations:
-                return {"status": "unknown", "reason": "Independent validation rejected candidate.",
-                        "violations": violations, "placements": [], "attempts": attempts}
-            placements, quality = polish_teacher_gaps(
-                job, placements, max_seconds=min(60, max_seconds), max_extra_moves=10)
-            return {"status": "complete", "placements": placements, "quality": quality,
-                    "attempts": attempts, "elapsedSeconds": round(time.monotonic() - start, 2)}
-        if not proven:
-            return {"status": "unknown", "reason": "Room search reached its time limit.",
-                    "placements": [], "attempts": attempts}
-        blocked = [at[i, bad_slot] for i in chosen if chosen[i] == bad_slot]
-        model.Add(sum(blocked) <= len(blocked) - 1)
-    return {"status": "unknown", "reason": "Time or room-retry limit reached.",
-            "placements": [], "attempts": attempts}
+                return finish("unknown", "Independent validation rejected candidate.", violations=violations)
+            polish_budget = min(60.0, deadline - time.monotonic())
+            if polish_budget > 0:
+                report("polishStarted", budgetSeconds=round(polish_budget, 3))
+                polished, quality = polish_teacher_gaps(job, placements, max_seconds=polish_budget)
+                if quality["swaps"]:
+                    consider(polished, "polish", quality)
+                report("polishFinished", swaps=quality["swaps"])
+            if phase == "optimization" and status == cp_model.OPTIMAL:
+                return finish("complete", "Time objective search completed.")
+            if phase == "feasibility":
+                time_slice = 180.0
+        return finish("unknown", "Time limit reached.")
+    except KeyboardInterrupt:
+        return finish("cancelled", "User cancelled the calculation.")

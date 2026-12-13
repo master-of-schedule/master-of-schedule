@@ -30,6 +30,11 @@ def _teacher_slots(occurrences: dict[str, dict[str, Any]],
     return result
 
 
+def teacher_gap_count(occurrences: dict[str, dict[str, Any]],
+                      placements: list[dict[str, Any]]) -> int:
+    return sum(_gaps(slots) for slots in _teacher_slots(occurrences, placements).values())
+
+
 def _moves(occurrences: dict[str, dict[str, Any]],
            placements: list[dict[str, Any]]) -> int:
     return sum(occurrences[row["occurrenceId"]]["oldSlot"] is not None
@@ -81,6 +86,8 @@ def polish_teacher_gaps(job: dict[str, Any], placements: list[dict[str, Any]], *
                     lesson_a = occurrences[a["occurrenceId"]]
                     names_a = _teachers(lesson_a)
                     for bi in indices[offset + 1:]:
+                        if time.monotonic() - start >= max_seconds:
+                            break
                         b = current[bi]
                         if a["slot"] == b["slot"]:
                             continue

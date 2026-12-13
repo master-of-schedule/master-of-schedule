@@ -136,6 +136,16 @@ reported. `unknown` means the calculation ran out of time or retries; it is
 not proof that no timetable exists. Neither input file is modified, and an
 existing result file is never overwritten.
 
+`--checkpoint-dir` creates a new directory and atomically publishes
+`best.json` there on each improvement after independent validation. The
+checkpoint is a complete v1 result and uses the same source fingerprint and
+reconciliation as the final file. A timeout or cancellation after the first
+validated draft returns status `complete` with that draft and a `stopReason`.
+Before any validated draft, the status reflects the failure or interruption.
+Progress events are JSON lines on standard error. They report the phase, elapsed
+time, attempt number, and aggregate quality metrics when a new best is saved.
+The first and best validated results have separate elapsed times in the result.
+
 A complete result must have no internal windows for the school's own classes
 or for either member of a paired group. A group window means an absent partner
 has a whole-class or its own group lesson before and after a single-group

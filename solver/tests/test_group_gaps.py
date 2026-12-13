@@ -52,6 +52,18 @@ class GroupGapTests(unittest.TestCase):
                            lesson("whole-2", "5A", 2, "Teacher D")], self.groups)
         self.assertEqual(find_group_gaps(job, placed(job)), [])
         self.assertEqual(validate_candidate(job, placed(job)), [])
+        self.assertEqual(solve_job(job, max_seconds=2)["status"], "complete")
+
+    def test_single_eligible_room_enforces_seats_and_distinct_class_limits(self):
+        job = job_fixture([lesson("five", "5A", 0, "Teacher A"),
+                           lesson("six", "6A", 0, "Teacher B")])
+        room = job["rules"]["roomRules"]["-101-"]
+        room.update(capacity=40, multiClass=2)
+        self.assertEqual(solve_job(job, max_seconds=2)["status"], "complete")
+        room["capacity"] = 39
+        self.assertEqual(solve_job(job, max_seconds=2)["status"], "infeasible")
+        room.update(capacity=40, multiClass=1)
+        self.assertEqual(solve_job(job, max_seconds=2)["status"], "infeasible")
 
     def test_solver_moves_single_group_out_of_window(self):
         job = job_fixture([lesson("whole-1", "5A", 0, "Teacher A"),

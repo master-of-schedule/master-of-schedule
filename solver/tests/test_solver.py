@@ -1,8 +1,12 @@
 import copy
 import unittest
+from concurrent.futures import wait
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from draft_solver.job import compile_job
-from draft_solver.solver import solve_job
+from draft_solver.solver import _assign_rooms, _solve_cp, solve_job
 from draft_solver.validate import validate_candidate
 from test_preflight import export_fixture, rules_fixture
 
@@ -13,6 +17,103 @@ def solve(export, rules, *, version_id=None, mode="preserve"):
 
 
 class SolverTests(unittest.TestCase):
+    def test_ctrl_c_stops_native_search_and_propagates_cancellation(self):
+        started = Event()
+        stopped = Event()
+
+        def native_search(model):
+            started.set()
+            self.assertTrue(stopped.wait(1), "Native search did not receive StopSearch")
+
+        def interrupted_wait(*args, **kwargs):
+            if not stopped.is_set():
+                self.assertTrue(started.wait(1))
+                raise KeyboardInterrupt
+            return wait(*args, **kwargs)
+
+        solver = SimpleNamespace(Solve=native_search, StopSearch=stopped.set,
+                                 parameters=SimpleNamespace(catch_sigint_signal=True))
+        with patch("draft_solver.solver.wait", side_effect=interrupted_wait):
+            with self.assertRaises(KeyboardInterrupt):
+                _solve_cp(solver, None)
+
+        self.assertFalse(solver.parameters.catch_sigint_signal)
+        self.assertTrue(stopped.is_set())
+
+    def test_room_timeout_retries_the_same_time_grid_without_adding_a_conflict(self):
+        job = compile_job(export_fixture(), rules_fixture(), "list-1", None)
+        grids = []
+        events = []
+
+        def assign(job, chosen, budget, **kwargs):
+            grids.append(chosen)
+            if len(grids) == 1:
+                return None, next(iter(chosen.values())), False
+            return _assign_rooms(job, chosen, budget, **kwargs)
+
+        with patch("draft_solver.solver._assign_rooms", side_effect=assign):
+            result = solve_job(job, max_seconds=5, progress=events.append)
+
+        self.assertEqual(grids[0], grids[1])
+        self.assertEqual([event["status"] for event in events
+                          if event["event"] == "roomSearchFinished"][:2], ["timeout", "assigned"])
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(validate_candidate(job, result["placements"]), [])
+
+    def test_proven_room_conflict_changes_the_next_time_grid(self):
+        export = export_fixture()
+        export["lessonRequirements"][0]["countPerWeek"] = 1
+        job = compile_job(export, rules_fixture(), "list-1", None)
+        grids = []
+
+        def assign(job, chosen, budget, **kwargs):
+            grids.append(chosen)
+            if len(grids) == 1:
+                return None, chosen[0], True
+            return _assign_rooms(job, chosen, budget, **kwargs)
+
+        with patch("draft_solver.solver._assign_rooms", side_effect=assign):
+            result = solve_job(job, max_seconds=5)
+
+        self.assertNotEqual(grids[0][0], grids[1][0])
+        self.assertTrue(all(grid[0] != grids[0][0] for grid in grids[1:]))
+        self.assertEqual(result["roomRetries"], 1)
+        self.assertEqual(result["status"], "complete")
+
+    def test_deadline_reserves_time_for_rooms_and_preserves_a_validated_result(self):
+        job = compile_job(export_fixture(), rules_fixture(), "list-1", None)
+        events = []
+        saved = []
+        clock = SimpleNamespace(now=0.0, monotonic=lambda: clock.now)
+
+        def progress(event):
+            events.append(event)
+            if event["event"] == "timeSearchFinished":
+                clock.now = 80.0 if event["phase"] == "feasibility" else 100.0
+
+        with patch("draft_solver.solver.time", clock):
+            result = solve_job(job, max_seconds=100, progress=progress, checkpoint=saved.append)
+
+        time_search = [event for event in events if event["event"] == "timeSearchStarted"]
+        room_search = [event for event in events if event["event"] == "roomSearchStarted"]
+        self.assertEqual(time_search[0]["budgetSeconds"], 80.0)
+        self.assertEqual([event["budgetSeconds"] for event in room_search], [20.0])
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(result["placements"], saved[0]["placements"])
+        self.assertEqual(result["firstValidSeconds"], 80.0)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["stopReason"], "Time limit reached.")
+
+    def test_cancellation_before_room_assignment_returns_no_placements(self):
+        job = compile_job(export_fixture(), rules_fixture(), "list-1", None)
+        saved = []
+        with patch("draft_solver.solver._assign_rooms", side_effect=KeyboardInterrupt):
+            result = solve_job(job, max_seconds=5, checkpoint=saved.append)
+
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result["placements"], [])
+        self.assertEqual(saved, [])
+
     def test_blank_list_places_all_occurrences_without_class_gaps(self):
         export = export_fixture()
         export["lessonRequirements"][0]["countPerWeek"] = 3

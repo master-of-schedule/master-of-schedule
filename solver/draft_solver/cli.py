@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +16,25 @@ from .preflight import inspect_export
 def _load_json(path: Path) -> object:
     with path.open("r", encoding="utf-8") as source:
         return json.load(source)
+
+
+def _checkpoint_writer(directory: Path, metadata: dict):
+    directory.mkdir()
+    temporary = directory / "best.tmp"
+    destination = directory / "best.json"
+
+    def save(candidate):
+        try:
+            with temporary.open("x", encoding="utf-8") as output:
+                json.dump({**metadata, **candidate}, output, ensure_ascii=False, indent=2)
+                output.write("\n")
+                output.flush()
+                os.fsync(output.fileno())
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    return save
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     solve.add_argument("--reconcile-stale-ids", action="store_true")
     solve.add_argument("--max-seconds", type=float, default=3600)
     solve.add_argument("--workers", type=int, default=4)
+    solve.add_argument("--checkpoint-dir", type=Path,
+                       help="New directory for the best validated result (best.json)")
     preview.add_argument("--export", type=Path, required=True)
     preview.add_argument("--rules", type=Path, required=True)
     preview.add_argument("--result", type=Path, required=True)
@@ -52,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--rule-review", type=Path, required=True)
     review.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.command == "solve" and (args.max_seconds <= 0 or args.workers <= 0):
+    if args.command == "solve" and (not math.isfinite(args.max_seconds)
+                                    or args.max_seconds <= 0 or args.workers <= 0):
         parser.error("--max-seconds and --workers must be positive")
     try:
         export = _load_json(args.export)
@@ -128,17 +152,31 @@ def main(argv: list[str] | None = None) -> int:
             result = {"format": "rshr-draft-result", "version": 1,
                       "status": "blocked", "errors": [str(error)], "placements": []}
         else:
+            metadata = {"format": "rshr-draft-result", "version": 1,
+                        "sourceFingerprint": job["sourceFingerprint"],
+                        "lessonListId": job["lessonListId"],
+                        "sourceVersionId": job["sourceVersionId"],
+                        "mode": job["mode"], "reconciliations": job["reconciliations"]}
+
+            def progress(event):
+                print(json.dumps(event, ensure_ascii=False), file=sys.stderr, flush=True)
+
             try:
-                candidate = solve_job(job, max_seconds=args.max_seconds, workers=args.workers)
-            except KeyboardInterrupt:
-                candidate = {"status": "cancelled", "placements": [],
-                             "reason": "User cancelled the calculation."}
-            result = {"format": "rshr-draft-result", "version": 1,
-                      "sourceFingerprint": job["sourceFingerprint"],
-                      "lessonListId": job["lessonListId"],
-                      "sourceVersionId": job["sourceVersionId"],
-                      "mode": job["mode"], **candidate}
-            result["reconciliations"] = job["reconciliations"]
+                if args.output.exists() or args.output.is_symlink():
+                    raise FileExistsError(f"Result file already exists: {args.output}")
+                if args.checkpoint_dir and args.output.resolve() in (
+                        args.checkpoint_dir.resolve() / "best.json",
+                        args.checkpoint_dir.resolve() / "best.tmp"):
+                    raise ValueError("Final output must be separate from the checkpoint files.")
+                checkpoint = (_checkpoint_writer(args.checkpoint_dir, metadata)
+                              if args.checkpoint_dir else None)
+                candidate = solve_job(job, max_seconds=args.max_seconds, workers=args.workers,
+                                      progress=progress, checkpoint=checkpoint)
+            except (OSError, ValueError) as error:
+                print(json.dumps({"status": "blocked", "errors": [str(error)]}, ensure_ascii=False),
+                      file=sys.stderr)
+                return 2
+            result = {**metadata, **candidate}
     serialized = json.dumps(result, ensure_ascii=False, indent=2)
     try:
         if args.output:

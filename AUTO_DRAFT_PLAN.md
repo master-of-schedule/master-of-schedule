@@ -14,6 +14,27 @@ The deliverable candidate instead keeps the previous independently validated sol
 
 Status: native companion core in progress on a feature branch. Its commands are experimental; the Windows CI package and synthetic executable smoke test passed, while Windows 10 without Python and live web import remain unverified. No generator has been added to the app. The group-name editor fix passed a user-run check in a separate browser session on 2026-12-09.
 
+## Staged native search
+
+1. Use one monotonic deadline for model setup, time search, room assignment and quality work. Start with a bounded time-only feasibility search, keeping all mandatory time rules and reserving room-search time. Grow the search slice when it times out. Enforce obvious mandatory contention for single eligible rooms in the time model, and feed proven room conflicts back into subsequent time searches. A room timeout does not justify a conflict constraint.
+2. Independently validate the first complete result and notify the caller immediately. Send flushed, structured progress events for phase changes, retries, validation and improvements. Allow the CLI to keep a standard result file in a new checkpoint directory, atomically replacing it only after another complete result passes validation and improves the retained draft. Preserve the checkpoint across timeout, cancellation and interruption, and keep the final output and source files separate.
+3. Use the existing time objective and teacher-gap polishing within the remaining budget. Seed this stage from the best candidate found in the current run. For the experiment, rank validated candidates using the existing weights for moves, late starts and scheduling preferences, plus one move's weight per teacher gap. Break ties by teacher gaps, assigned-room use and room changes. Report the separate counts against the source so a better score does not hide a trade-off.
+4. Test room-retry and timeout paths, cancellation before and after the first validated candidate, and checkpoint compatibility with preview export. Benchmark on the corrected original December input and the latest approved rules, with the original protected placements and no preview seed. Compare first-valid latency and final moves, room changes, preferred-room use and teacher gaps against the failed hour-long run and the valid room-only preview. Verify the final result through the independent validator and the app's gap checker.
+
+### December 13 benchmark
+
+The four-worker search on the original input saved its first independently validated draft in 51.7 seconds and returned the best draft at the 60-minute deadline. It used the original timetable as the source for hints and preserved 104 protected placements. The run did not use a previous preview as a seed. Both the result and checkpoint contain the same 1,562 placements. Preview export, the RSHR parser, and the app's checks confirmed zero own-class gaps, zero group gaps, and zero unplaced lessons.
+
+| Candidate | Time moves | Room changes | Teacher gaps | Lessons in assigned rooms |
+|---|---:|---:|---:|---:|
+| First validated draft | 1,412 | 114 | 234 | 1,381 |
+| Best at deadline | 251 | 79 | 181 | 1,385 |
+| Prior room-only preview | 120 | 76 | 183 | 1,384 |
+
+The earlier hour-long search returned zero placements. The staged search recovered a result quickly and used the available time to improve it, with the final improvement saved at 59 minutes 51 seconds. For midyear edits, the gap in time moves supports benchmarking targeted repair directly from the original timetable under the same hard rules.
+
+A separate CLI run verified real Ctrl+C during native optimization. Its first time-search slice expired, and it saved a complete draft after 179.4 seconds on the second attempt. Ctrl+C returned the saved draft as the final result with the cancellation reason. First-result latency varies between runs.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.

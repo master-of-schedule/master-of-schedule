@@ -3,8 +3,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from draft_solver.cli import main
+from draft_solver.cli import _checkpoint_writer, main
 from draft_solver.job import compile_job
 from draft_solver.preview import PreviewInputError, build_preview_export
 from draft_solver.solver import solve_job
@@ -27,6 +28,52 @@ def solved_fixture():
 
 
 class PreviewExportTests(unittest.TestCase):
+    def test_solve_checkpoint_is_valid_and_survives_cancellation(self):
+        export, rules = export_fixture(), rules_fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.json"
+            rule_path = root / "rules.json"
+            output = root / "result.json"
+            check_dir = root / "checkpoint"
+            source.write_text(json.dumps(export), encoding="utf-8")
+            rule_path.write_text(json.dumps(rules), encoding="utf-8")
+            original_bytes = source.read_bytes()
+            args = ["solve", "--export", str(source), "--rules", str(rule_path),
+                    "--lesson-list-id", "list-1", "--version-id", "version-1",
+                    "--output", str(output), "--checkpoint-dir", str(check_dir), "--max-seconds", "5"]
+
+            def cancel_after_checkpoint(*args, **kwargs):
+                self.assertTrue((check_dir / "best.json").is_file())
+                raise KeyboardInterrupt
+
+            with patch("draft_solver.solver.polish_teacher_gaps", side_effect=cancel_after_checkpoint):
+                self.assertEqual(main(args), 0)
+            saved = json.loads((check_dir / "best.json").read_text(encoding="utf-8"))
+            final = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(saved["placements"], final["placements"])
+            self.assertEqual(final["stopReason"], "User cancelled the calculation.")
+            self.assertEqual(len(build_preview_export(export, rules, saved, "Saved")["scheduleVersions"]), 2)
+            self.assertEqual(source.read_bytes(), original_bytes)
+
+    def test_failed_checkpoint_replacement_keeps_previous_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            check_dir = Path(directory) / "checkpoint"
+            save = _checkpoint_writer(check_dir, {"format": "test"})
+            save({"revision": 1})
+            saved = check_dir / "best.json"
+            original = saved.read_bytes()
+
+            with patch.object(Path, "replace", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                save({"revision": 2})
+
+            self.assertEqual(saved.read_bytes(), original)
+            self.assertFalse((check_dir / "best.tmp").exists())
+            save({"revision": 3})
+            self.assertEqual(json.loads(saved.read_text())["revision"], 3)
+            with self.assertRaises(FileExistsError):
+                _checkpoint_writer(check_dir, {})
+
     def test_creates_separate_technical_version_without_mutating_source(self):
         export, rules, result = solved_fixture()
         original = copy.deepcopy(export)
