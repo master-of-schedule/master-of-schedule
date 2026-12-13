@@ -50,6 +50,23 @@ The screened probe saved its first validated draft at 5:50 and finished at 8:55.
 
 This benchmark supports a screened repair option for revisions of an existing timetable. Keep the staged feasibility search available for situations where the repair scope is unproductive. The probes partly overlapped on one machine, so the timings are observations from this input. The screened prototype needs validation on a second real input and a product-level budget for widening the repair scope.
 
+### Follow-up on the September timetable and a December revision
+
+The September 3 first-half technical timetable was replayed under the approved December rules. Its private input used the app's schema migration, the approved reciprocal group correction, two room-code matches by stable room ID, and the known November headcounts for 38 matching class IDs. Both approaches used that same input, reconciled 80 unambiguous old links, and preserved 83 protected placements. The original source file was unchanged. This is a separate real export from the same school. Of its 1,535 placements, 1,429 share the class, group, subject, teachers, and slot of a placement in the original Winter benchmark's input.
+
+The December 11 export was checked as a revision of an earlier Winter preview. The selected technical version had six hard-rule violations and 1,547 lessons, with 89 protected placements.
+
+| Input and approach | First valid | Elapsed | Time moves | Room changes | Teacher gaps |
+|---|---:|---:|---:|---:|---:|
+| September screened repair | 5:50 | 9:09 | 168 | 43 | 188 |
+| September whole-grid | 2:49 | 15:00 | 468 | 52 | 183 |
+| December revision screened repair | 13:12 | 13:50 | 24 | 30 | 187 |
+| December revision whole-grid | 0:44 | 3:22 | 6 | 30 | 185 |
+
+On September's screened-repair cutoff at 9:09, whole-grid search had 603 time moves, 58 room changes, and 189 teacher gaps. Every final result passed independent validation and the RSHR parser and checker with zero class gaps, zero group gaps, and zero unplaced lessons. These runs partly overlapped on one machine.
+
+Screened repair improved placement retention on both original inputs. On the near-valid revision, whole-grid search reached a better result much sooner. Keep whole-grid search as the first-result path and cap any screened improvement pass. Validate the choice on a timetable with less overlap before selecting a default repair budget.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.
