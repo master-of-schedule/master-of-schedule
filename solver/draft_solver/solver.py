@@ -13,6 +13,7 @@ from ortools.sat.python import cp_model
 
 from .preflight import DAYS
 from .quality import polish_teacher_gaps, teacher_gap_count
+from .repair import RepairOptions, screened_repair
 from .validate import validate_candidate
 
 
@@ -455,6 +456,7 @@ def _quality_rank(quality: dict[str, int]) -> tuple[int, ...]:
 
 def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
               workers: int = 4, max_room_retries: int = 100,
+              repair: RepairOptions | None = None,
               progress: Callable[[dict[str, Any]], None] | None = None,
               checkpoint: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Find a complete timetable and preserve it while searching for improvements."""
@@ -496,6 +498,38 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
                    placementCount=len(placements), quality=measures)
         return []
 
+    def search(model, budget, worker_count, phase):
+        nonlocal attempts
+        attempts += 1
+        report("timeSearchStarted", phase=phase, budgetSeconds=round(budget, 3))
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = budget
+        solver.parameters.num_search_workers = worker_count
+        solver.parameters.random_seed = attempts
+        status = _solve_cp(solver, model)
+        report("timeSearchFinished", phase=phase, status=solver.StatusName(status),
+               wallSeconds=round(solver.WallTime(), 3))
+        return solver, status
+
+    def assign(chosen, phase, until):
+        bad_slot = None
+        for room_slice in (30.0, 90.0):
+            room_budget = min(room_slice, until - time.monotonic())
+            if room_budget <= 0:
+                break
+            report("roomSearchStarted", phase=phase, budgetSeconds=round(room_budget, 3))
+            rooms, bad_slot, proven = _assign_rooms(
+                job, chosen, room_budget, room_choices=room_choices, workers=workers)
+            room_status = "assigned" if rooms is not None else "infeasible" if proven else "timeout"
+            report("roomSearchFinished", phase=phase, status=room_status, slot=bad_slot)
+            if rooms is not None:
+                placements = [{"occurrenceId": lesson["id"], "slot": chosen[i], "room": rooms[i]}
+                              for i, lesson in enumerate(job["occurrences"])]
+                return placements, None, False
+            if proven:
+                return None, bad_slot, True
+        return None, bad_slot, False
+
     try:
         report("started", maxSeconds=max_seconds, workers=workers)
         room_choices = _eligible_rooms(job)
@@ -508,8 +542,7 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
         feasibility_model.ClearObjective()
         report("modelReady", occurrences=len(room_choices))
         time_slice = 120.0
-        while (remaining := deadline - time.monotonic()) > 0:
-            attempts += 1
+        while time.monotonic() < deadline:
             phase = "feasibility" if best is None else "optimization"
             model = feasibility_model if best is None else optimized_model
             if best is not None:
@@ -522,14 +555,7 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
             if remaining <= 0:
                 break
             time_budget = min(time_slice, remaining - min(20.0, remaining / 4))
-            report("timeSearchStarted", phase=phase, budgetSeconds=round(time_budget, 3))
-            solver = cp_model.CpSolver()
-            solver.parameters.max_time_in_seconds = time_budget
-            solver.parameters.num_search_workers = workers
-            solver.parameters.random_seed = attempts
-            status = _solve_cp(solver, model)
-            report("timeSearchFinished", phase=phase, status=solver.StatusName(status),
-                   wallSeconds=round(solver.WallTime(), 3))
+            solver, status = search(model, time_budget, workers, phase)
             if status == cp_model.INFEASIBLE:
                 return finish("infeasible", "Time model proved infeasible.")
             if status == cp_model.MODEL_INVALID:
@@ -541,18 +567,10 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
                 time_slice = min(600.0, 2 * time_slice)
 
             chosen = {i: slot for (i, slot), var in at.items() if solver.Value(var)}
-            for room_slice in (30.0, 90.0):
-                room_budget = min(room_slice, deadline - time.monotonic())
-                if room_budget <= 0:
+            placements, bad_slot, proven = assign(chosen, phase, deadline)
+            if placements is None:
+                if time.monotonic() >= deadline:
                     return finish("unknown", "Time limit reached.")
-                report("roomSearchStarted", phase=phase, budgetSeconds=round(room_budget, 3))
-                rooms, bad_slot, proven = _assign_rooms(
-                    job, chosen, room_budget, room_choices=room_choices, workers=workers)
-                room_status = "assigned" if rooms is not None else "infeasible" if proven else "timeout"
-                report("roomSearchFinished", phase=phase, status=room_status, slot=bad_slot)
-                if rooms is not None or proven:
-                    break
-            if rooms is None:
                 room_retries += 1
                 if proven:
                     blocked = [at[i, bad_slot] for i in chosen if chosen[i] == bad_slot]
@@ -563,11 +581,24 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
                     return finish("unknown", "Room-retry limit reached.")
                 continue
 
-            placements = [{"occurrenceId": lesson["id"], "slot": chosen[i], "room": rooms[i]}
-                          for i, lesson in enumerate(job["occurrences"])]
             violations = consider(placements, phase)
             if violations:
                 return finish("unknown", "Independent validation rejected candidate.", violations=violations)
+            if repair is not None and phase == "feasibility" and job["mode"] == "rearrange":
+                moves = best["quality"]["timeMoves"]
+                repair_start = time.monotonic()
+                repair_deadline = min(deadline, repair_start + repair.max_seconds)
+                if moves >= repair.min_moves and repair_deadline > repair_start:
+                    initial = best
+                    report("repairStarted", timeMoves=moves,
+                           budgetSeconds=round(repair_deadline - repair_start, 3))
+                    screened_repair(job, optimized_model, at, deadline=repair_deadline, workers=workers,
+                                    search=search, assign=assign, consider=consider, report=report)
+                    report("repairFinished", improved=best is not initial,
+                           wallSeconds=round(time.monotonic() - repair_start, 3))
+                    placements = best["placements"]
+                else:
+                    report("repairSkipped", timeMoves=moves)
             polish_budget = min(60.0, deadline - time.monotonic())
             if polish_budget > 0:
                 report("polishStarted", budgetSeconds=round(polish_budget, 3))

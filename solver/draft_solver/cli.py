@@ -55,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     solve.add_argument("--reconcile-stale-ids", action="store_true")
     solve.add_argument("--max-seconds", type=float, default=3600)
     solve.add_argument("--workers", type=int, default=4)
+    solve.add_argument("--repair-seconds", type=float, help="Time cap for an optional screened repair pass")
+    solve.add_argument("--repair-min-moves", type=int, help="Moves in the first valid draft needed to try repair")
     solve.add_argument("--checkpoint-dir", type=Path,
                        help="New directory for the best validated result (best.json)")
     preview.add_argument("--export", type=Path, required=True)
@@ -78,6 +80,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "solve" and (not math.isfinite(args.max_seconds)
                                     or args.max_seconds <= 0 or args.workers <= 0):
         parser.error("--max-seconds and --workers must be positive")
+    if args.command == "solve" and (args.repair_seconds is not None or args.repair_min_moves is not None):
+        if (args.repair_seconds is None or not math.isfinite(args.repair_seconds) or args.repair_seconds <= 0
+                or args.repair_min_moves is None or args.repair_min_moves < 0):
+            parser.error("Provide positive --repair-seconds and non-negative --repair-min-moves together.")
+        if args.mode != "rearrange" or args.version_id is None:
+            parser.error("Screened repair requires --mode rearrange and an existing --version-id.")
     try:
         export = _load_json(args.export)
         rules = _load_json(args.rules) if args.command in ("inspect", "solve", "preview-export") else None
@@ -143,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "inspect":
         result = inspect_export(export, rules, args.lesson_list_id, args.version_id)
     else:
+        from .repair import RepairOptions
         from .solver import solve_job
 
         try:
@@ -164,14 +173,18 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 if args.output.exists() or args.output.is_symlink():
                     raise FileExistsError(f"Result file already exists: {args.output}")
-                if args.checkpoint_dir and args.output.resolve() in (
-                        args.checkpoint_dir.resolve() / "best.json",
-                        args.checkpoint_dir.resolve() / "best.tmp"):
+                repair = (RepairOptions(args.repair_seconds, args.repair_min_moves)
+                          if args.repair_seconds is not None else None)
+                checkpoint_dir = args.checkpoint_dir
+                if repair is not None and checkpoint_dir is None:
+                    checkpoint_dir = args.output.with_name(args.output.name + ".checkpoint")
+                if checkpoint_dir and args.output.resolve() in (
+                        checkpoint_dir.resolve() / "best.json",
+                        checkpoint_dir.resolve() / "best.tmp"):
                     raise ValueError("Final output must be separate from the checkpoint files.")
-                checkpoint = (_checkpoint_writer(args.checkpoint_dir, metadata)
-                              if args.checkpoint_dir else None)
+                checkpoint = _checkpoint_writer(checkpoint_dir, metadata) if checkpoint_dir else None
                 candidate = solve_job(job, max_seconds=args.max_seconds, workers=args.workers,
-                                      progress=progress, checkpoint=checkpoint)
+                                      repair=repair, progress=progress, checkpoint=checkpoint)
             except (OSError, ValueError) as error:
                 print(json.dumps({"status": "blocked", "errors": [str(error)]}, ensure_ascii=False),
                       file=sys.stderr)

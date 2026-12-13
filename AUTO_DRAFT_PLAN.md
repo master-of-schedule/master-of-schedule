@@ -67,6 +67,20 @@ On September's screened-repair cutoff at 9:09, whole-grid search had 603 time mo
 
 Screened repair improved placement retention on both original inputs. On the near-valid revision, whole-grid search reached a better result much sooner. Keep whole-grid search as the first-result path and cap any screened improvement pass. Validate the choice on a timetable with less overlap before selecting a default repair budget.
 
+### Integrating screened repair
+
+1. Keep the current staged search as the first-result path. In rearrange mode, opt into one repair pass by supplying a time cap and a minimum number of moved lessons. Evaluate the trigger against the first independently validated draft, after its checkpoint is written.
+2. Derive days to open from the same time checks used by independent validation. Pin existing times on other class-days and widen the scope if it proves too narrow or spends its allotted time. Keep fixed placements and mandatory room rules in force. Respect both the repair deadline and the overall solve deadline.
+3. Use the existing room search, candidate validator, quality ranking and checkpoint writer for both paths. Resume whole-grid optimization with whatever time remains. Test non-improvement, rejection, cancellation, timeout, and the skip path. Compare the integrated command on real exports without setting a default trigger or budget from the earlier samples.
+
+The standalone command now accepts `--repair-seconds` and `--repair-min-moves` for a selected version in rearrange mode. With these options it saves the first draft to a checkpoint directory even if the caller omits `--checkpoint-dir`. Move thresholds and repair caps are explicit per run.
+
+On the September replay, the integrated command checkpointed 1,535 lessons after 2:48. Screening took 7:50 of a 10-minute cap and saved a 175-move candidate at 10:38. With the remaining time, whole-grid optimization and teacher-gap polishing produced 175 moves, 37 room changes, and 179 teacher gaps. The same input previously gave 468 moves, 52 room changes, and 183 teacher gaps after 15 minutes of whole-grid search. The integrated run used a test trigger of 100 moved lessons.
+
+On the December 11 revision, that trigger skipped repair because the first validated draft moved only 21 lessons. Whole-grid optimization finished in 2:32 with six moves, 30 room changes, and 185 teacher gaps. Both integrated results matched their checkpoints and passed independent validation and the RSHR checker with zero class gaps, zero group gaps, and zero unplaced lessons.
+
+The older full exports available for a less similar benchmark lack matching rule information or required headcounts. Keep the opt-in parameters while obtaining a more independent input with its rule snapshot.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.

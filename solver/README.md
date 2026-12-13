@@ -38,6 +38,18 @@ atomically when it finds a better result. This file can be used with
 `preview-export`, including if the calculation is interrupted. Keep the final
 `--output` path separate from the checkpoint files.
 
+To try a bounded screened repair on an existing version, add
+`--version-id VERSION_ID --mode rearrange --repair-seconds SECONDS --repair-min-moves MOVES`.
+The solver first validates and saves the whole-grid draft. If that draft moves
+at least `MOVES` lessons, repair tries to retain existing times on unaffected
+class-days. It can widen the scope and check a new room assignment within
+`SECONDS` and the overall time limit. Whole-grid optimization can then use the
+remaining time. Both paths use the same quality score, independent validation
+and checkpoint. With repair enabled, omitting `--checkpoint-dir` saves
+`best.json` in a new directory beside the output, named after the output file
+with `.checkpoint` appended. Choose a cap and movement threshold for each
+experiment.
+
 `prepare-rules` takes the teacher, room and grade-band spreadsheets in the
 layouts supplied for this feature. It checks all teacher names and room codes
 against the export and reports changed teacher bans, subjects with no extra
