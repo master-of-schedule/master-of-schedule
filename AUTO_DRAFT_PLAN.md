@@ -81,6 +81,19 @@ On the December 11 revision, that trigger skipped repair because the first valid
 
 The older full exports available for a less similar benchmark lack matching rule information or required headcounts. Keep the opt-in parameters while obtaining a more independent input with its rule snapshot.
 
+### Completing a timetable when requirements arrive in stages
+
+The December 14 workflow check used a private fixture built from an independently validated September result. It withheld 150 occurrences from the lesson list and left another 35 known occurrences unplaced. The CLI received the partial grid and the currently known requirements. The withheld periods and rooms were absent from both solve inputs. The prepared September input, rule snapshot and result were verified byte-for-byte after the check.
+
+| Pass | Fixed placements | Added placements | Total placed | Solve time |
+|---|---:|---:|---:|---:|
+| Fill the initially known list | 1,350 | 35 | 1,385 | 0.66 s |
+| Restore the late requirements and complete the same version | 1,385 | 150 | 1,535 | 1.35 s |
+
+The second pass used the first pass's exported grid as its source. Both preserved every protected lesson's time and room, including the 83 existing partner placements. The late requirements included 58 new rows, 84 increases in existing weekly counts and 37 group lessons. Independent validation and the RSHR parser and checker accepted both drafts with zero own-class or group gaps and zero unplaced lessons. Preview export rejected the earlier result against the expanded list. A separate deliberately conflicting late requirement had no free permitted slot with the existing placements fixed. The solver proved infeasibility and published no checkpoint for that case.
+
+This verifies the preserve-mode workflow for a feasible completion and its behavior when the fixed grid blocks a late requirement. The fixture started from a known-good timetable. It measures completion on this workload, with most placements already fixed.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.
