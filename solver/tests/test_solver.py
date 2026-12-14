@@ -17,6 +17,20 @@ def solve(export, rules, *, version_id=None, mode="preserve"):
 
 
 class SolverTests(unittest.TestCase):
+    def test_cooperative_cancel_stops_running_native_search(self):
+        started = Event()
+        stopped = Event()
+
+        def solve(model):
+            started.set()
+            self.assertTrue(stopped.wait(2))
+
+        solver = SimpleNamespace(Solve=solve, StopSearch=stopped.set,
+                                 parameters=SimpleNamespace(catch_sigint_signal=True))
+        with self.assertRaises(KeyboardInterrupt):
+            _solve_cp(solver, None, cancelled=started.is_set)
+        self.assertTrue(stopped.is_set())
+
     def test_ctrl_c_stops_native_search_and_propagates_cancellation(self):
         started = Event()
         stopped = Event()

@@ -108,6 +108,12 @@ The [Windows preview run](https://github.com/master-of-schedule/master-of-schedu
 
 The remaining pilot check needs a Windows 10 x64 machine without Python. Extract the entire folder, run both workflows and open their JSON previews in a separate РШР browser session. Keep the approved rules and real exports local. This check also covers any school restrictions on launching a portable executable.
 
+### Desktop window for the pilot
+
+The Tk desktop entry point lets the user choose a РШР export and an approved rule snapshot, select a lesson list and version, and check the inputs before starting. The default completion mode keeps the scheduled lessons. Blank-grid mode prepares a copy containing only the partner anchors, and rearrange mode allows moving the school's own lessons. All modes preserve the original versions in the exported preview.
+
+The solver runs on a worker thread. Progress shows the current phase and elapsed time. The stop button cooperates with the active native search and retains any independently validated checkpoint. Saving creates a new РШР export for an isolated browser session. The Windows package carries a windowed `RSHR-Draft.exe` and the existing commands in `RSHR-Draft-CLI.exe` with shared runtime files. The school-machine pilot still covers Windows 10 launch, file dialogs, cancellation and opening the saved draft in the browser.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.

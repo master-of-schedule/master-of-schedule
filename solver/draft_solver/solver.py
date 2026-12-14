@@ -17,7 +17,7 @@ from .repair import RepairOptions, screened_repair
 from .validate import validate_candidate
 
 
-def _solve_cp(solver: cp_model.CpSolver, model: cp_model.CpModel):
+def _solve_cp(solver: cp_model.CpSolver, model: cp_model.CpModel, *, cancelled=None):
     # CP-SAT's native SIGINT handler can return UNKNOWN and swallow Ctrl+C.
     # Keep Python's main thread available to stop the active native search.
     solver.parameters.catch_sigint_signal = False
@@ -25,7 +25,8 @@ def _solve_cp(solver: cp_model.CpSolver, model: cp_model.CpModel):
         search = executor.submit(solver.Solve, model)
         try:
             while not wait((search,), timeout=0.1).done:
-                pass
+                if cancelled is not None and cancelled():
+                    raise KeyboardInterrupt
         except KeyboardInterrupt:
             search.cancel()
             while not search.done():
@@ -344,7 +345,8 @@ def _limit_single_room_loads(model, job, at, room_choices):
 
 
 def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float, *,
-                  room_choices: dict[int, list[str]] | None = None, workers: int = 4):
+                  room_choices: dict[int, list[str]] | None = None, workers: int = 4,
+                  cancelled=None):
     deadline = time.monotonic() + seconds
     occurrences = job["occurrences"]
     if room_choices is None:
@@ -360,6 +362,8 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float, *
     weakest_first = sorted(by_slot, key=lambda slot: (
         sum(len(room_choices[i]) for i in by_slot[slot]) / len(by_slot[slot]), slot))
     for index, slot in enumerate(weakest_first):
+        if cancelled is not None and cancelled():
+            raise KeyboardInterrupt
         if time.monotonic() >= deadline:
             return None, slot, False
         ids = by_slot[slot]
@@ -413,7 +417,7 @@ def _assign_rooms(job: dict[str, Any], chosen: dict[int, int], seconds: float, *
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = remaining / (len(weakest_first) - index)
         solver.parameters.num_search_workers = workers
-        status = _solve_cp(solver, model)
+        status = _solve_cp(solver, model, cancelled=cancelled)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             return None, slot, status == cp_model.INFEASIBLE
         rooms.update({i: room for (i, room), var in at.items() if solver.Value(var)})
@@ -458,7 +462,8 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
               workers: int = 4, max_room_retries: int = 100,
               repair: RepairOptions | None = None,
               progress: Callable[[dict[str, Any]], None] | None = None,
-              checkpoint: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+              checkpoint: Callable[[dict[str, Any]], None] | None = None,
+              cancelled: Callable[[], bool] | None = None) -> dict[str, Any]:
     """Find a complete timetable and preserve it while searching for improvements."""
     start = time.monotonic()
     deadline = start + max_seconds
@@ -506,7 +511,9 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
         solver.parameters.max_time_in_seconds = budget
         solver.parameters.num_search_workers = worker_count
         solver.parameters.random_seed = attempts
-        status = _solve_cp(solver, model)
+        if cancelled is not None and cancelled():
+            raise KeyboardInterrupt
+        status = _solve_cp(solver, model, cancelled=cancelled)
         report("timeSearchFinished", phase=phase, status=solver.StatusName(status),
                wallSeconds=round(solver.WallTime(), 3))
         return solver, status
@@ -519,7 +526,8 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
                 break
             report("roomSearchStarted", phase=phase, budgetSeconds=round(room_budget, 3))
             rooms, bad_slot, proven = _assign_rooms(
-                job, chosen, room_budget, room_choices=room_choices, workers=workers)
+                job, chosen, room_budget, room_choices=room_choices, workers=workers,
+                cancelled=cancelled)
             room_status = "assigned" if rooms is not None else "infeasible" if proven else "timeout"
             report("roomSearchFinished", phase=phase, status=room_status, slot=bad_slot)
             if rooms is not None:
@@ -532,6 +540,8 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
 
     try:
         report("started", maxSeconds=max_seconds, workers=workers)
+        if cancelled is not None and cancelled():
+            raise KeyboardInterrupt
         room_choices = _eligible_rooms(job)
         if any(not rooms for rooms in room_choices.values()):
             return finish("infeasible", "At least one lesson has no eligible room.")
@@ -584,6 +594,8 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
             violations = consider(placements, phase)
             if violations:
                 return finish("unknown", "Independent validation rejected candidate.", violations=violations)
+            if cancelled is not None and cancelled():
+                raise KeyboardInterrupt
             if repair is not None and phase == "feasibility" and job["mode"] == "rearrange":
                 moves = best["quality"]["timeMoves"]
                 repair_start = time.monotonic()
@@ -602,7 +614,8 @@ def solve_job(job: dict[str, Any], *, max_seconds: float = 3600,
             polish_budget = min(60.0, deadline - time.monotonic())
             if polish_budget > 0:
                 report("polishStarted", budgetSeconds=round(polish_budget, 3))
-                polished, quality = polish_teacher_gaps(job, placements, max_seconds=polish_budget)
+                polished, quality = polish_teacher_gaps(job, placements, max_seconds=polish_budget,
+                                                        cancelled=cancelled)
                 if quality["swaps"]:
                     consider(polished, "polish", quality)
                 report("polishFinished", swaps=quality["swaps"])

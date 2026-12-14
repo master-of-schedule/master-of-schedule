@@ -5,36 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import sys
 from pathlib import Path
 
 from .job import JobInputError, compile_job
 from .preflight import inspect_export
+from .result_io import checkpoint_writer, result_metadata
 
 
 def _load_json(path: Path) -> object:
     with path.open("r", encoding="utf-8") as source:
         return json.load(source)
-
-
-def _checkpoint_writer(directory: Path, metadata: dict):
-    directory.mkdir()
-    temporary = directory / "best.tmp"
-    destination = directory / "best.json"
-
-    def save(candidate):
-        try:
-            with temporary.open("x", encoding="utf-8") as output:
-                json.dump({**metadata, **candidate}, output, ensure_ascii=False, indent=2)
-                output.write("\n")
-                output.flush()
-                os.fsync(output.fileno())
-            temporary.replace(destination)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-    return save
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -161,11 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             result = {"format": "rshr-draft-result", "version": 1,
                       "status": "blocked", "errors": [str(error)], "placements": []}
         else:
-            metadata = {"format": "rshr-draft-result", "version": 1,
-                        "sourceFingerprint": job["sourceFingerprint"],
-                        "lessonListId": job["lessonListId"],
-                        "sourceVersionId": job["sourceVersionId"],
-                        "mode": job["mode"], "reconciliations": job["reconciliations"]}
+            metadata = result_metadata(job)
 
             def progress(event):
                 print(json.dumps(event, ensure_ascii=False), file=sys.stderr, flush=True)
@@ -182,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                         checkpoint_dir.resolve() / "best.json",
                         checkpoint_dir.resolve() / "best.tmp"):
                     raise ValueError("Final output must be separate from the checkpoint files.")
-                checkpoint = _checkpoint_writer(checkpoint_dir, metadata) if checkpoint_dir else None
+                checkpoint = checkpoint_writer(checkpoint_dir, metadata) if checkpoint_dir else None
                 candidate = solve_job(job, max_seconds=args.max_seconds, workers=args.workers,
                                       repair=repair, progress=progress, checkpoint=checkpoint)
             except (OSError, ValueError) as error:

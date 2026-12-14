@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from draft_solver.cli import _checkpoint_writer, main
+from draft_solver.cli import main
+from draft_solver.result_io import checkpoint_writer
 from draft_solver.job import compile_job
 from draft_solver.preview import PreviewInputError, build_preview_export
 from draft_solver.solver import solve_job
@@ -59,7 +60,7 @@ class PreviewExportTests(unittest.TestCase):
     def test_failed_checkpoint_replacement_keeps_previous_file(self):
         with tempfile.TemporaryDirectory() as directory:
             check_dir = Path(directory) / "checkpoint"
-            save = _checkpoint_writer(check_dir, {"format": "test"})
+            save = checkpoint_writer(check_dir, {"format": "test"})
             save({"revision": 1})
             saved = check_dir / "best.json"
             original = saved.read_bytes()
@@ -72,7 +73,7 @@ class PreviewExportTests(unittest.TestCase):
             save({"revision": 3})
             self.assertEqual(json.loads(saved.read_text())["revision"], 3)
             with self.assertRaises(FileExistsError):
-                _checkpoint_writer(check_dir, {})
+                checkpoint_writer(check_dir, {})
 
     def test_creates_separate_technical_version_without_mutating_source(self):
         export, rules, result = solved_fixture()

@@ -117,6 +117,13 @@ def main(executable: Path) -> int:
         _solve_and_export(run, root, expanded, rules_path, "Дозаполнение", 5)
         if rules_path.read_bytes() != original_rules:
             raise ValueError("Executable modified the rule snapshot.")
+        if os.name == "nt":
+            marker = root / "gui-ready.txt"
+            subprocess.run([str(executable.with_name("RSHR-Draft.exe")), "--smoke-marker", str(marker)],
+                           cwd=root, env=env, check=True, timeout=30)
+            if marker.read_text(encoding="utf-8").strip() != "ready":
+                raise ValueError("The packaged desktop window did not appear.")
+            print("The bundled desktop window opened successfully.")
         print("Executable placed a blank grid and then added two lessons while preserving the previous placements.")
         return 0
 

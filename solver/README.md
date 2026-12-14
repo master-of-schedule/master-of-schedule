@@ -77,11 +77,16 @@ for a named subject; the validator checks this after solving.
 `build_windows.ps1` creates a one-folder PyInstaller build on Windows with
 Python 3.11 in the build environment. The bundle includes a Russian quick-start
 guide, `PROCHITAI.txt`. After extracting the artifact, keep the executable and
-`_internal` together. The `Native draft preview` GitHub workflow builds the
-bundle and runs synthetic checks through a relocated copy of the `.exe`, with
-Python removed from its search path. It checks blank-grid generation with a
-partner anchor, adding lessons later, and exporting both drafts for review.
-A separate Windows 10 x64 pilot is needed to verify the school environment.
+`_internal` together. Open `RSHR-Draft.exe` to choose an export and an approved
+rules file, check the selected version, run the calculation and save a draft
+for an isolated РШР session. The companion keeps the input snapshot and best
+checkpoint in a separate run folder. The console commands remain available
+through `RSHR-Draft-CLI.exe`.
+
+The `Native draft preview` GitHub workflow checks that the packaged window
+opens and that a relocated CLI can generate a blank-grid draft, add lessons
+later and export both drafts with Python removed from its search path. A
+separate Windows 10 x64 pilot is needed to verify the school environment.
 
 `preview-export` accepts only a complete, independently valid result for the
 exact export and rule snapshot that produced it. It adds a technical timetable

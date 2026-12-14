@@ -82,5 +82,6 @@ __pycache__/
 *.pyc
 .venv/
 *.spec
+!solver/windows_preview.spec
 solver/build/
 /local-auto-draft/

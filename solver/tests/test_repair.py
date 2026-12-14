@@ -131,14 +131,14 @@ class RepairIntegrationTests(unittest.TestCase):
             variables.update(at)
             return model, at, error
 
-        def start_with_late_draft(solver, model):
+        def start_with_late_draft(solver, model, **kwargs):
             nonlocal forced_first
             if not forced_first:
                 # Set a known first result without constraining the global objective model.
                 forced_first = True
                 model.Add(variables[0, 5] == 1)
                 model.Add(variables[1, 13] == 1)
-            return _solve_cp(solver, model)
+            return _solve_cp(solver, model, **kwargs)
 
         def improve(job, model, at, *, consider, **kwargs):
             initial = checkpoints[0]

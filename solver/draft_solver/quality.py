@@ -43,7 +43,7 @@ def _moves(occurrences: dict[str, dict[str, Any]],
 
 
 def polish_teacher_gaps(job: dict[str, Any], placements: list[dict[str, Any]], *,
-                        max_seconds: float = 60, max_extra_moves: int = 10
+                        max_seconds: float = 60, max_extra_moves: int = 10, cancelled=None
                         ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Recover source teacher-gap quality with validated same-class swaps.
 
@@ -86,6 +86,8 @@ def polish_teacher_gaps(job: dict[str, Any], placements: list[dict[str, Any]], *
                     lesson_a = occurrences[a["occurrenceId"]]
                     names_a = _teachers(lesson_a)
                     for bi in indices[offset + 1:]:
+                        if cancelled is not None and cancelled():
+                            raise KeyboardInterrupt
                         if time.monotonic() - start >= max_seconds:
                             break
                         b = current[bi]

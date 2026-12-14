@@ -33,21 +33,21 @@ if ($Stage -in @('all', 'tests')) {
 }
 
 if ($Stage -in @('all', 'package')) {
-  & $pyinstaller --onedir --clean --noconfirm --name RSHR-Draft `
-    --collect-all ortools `
+  & $pyinstaller --clean --noconfirm `
     --distpath (Join-Path $PSScriptRoot 'build\windows-dist') `
     --workpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
-    --specpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
-    (Join-Path $PSScriptRoot 'launcher.py')
+    (Join-Path $PSScriptRoot 'windows_preview.spec')
   if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
   $previewGuide = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\PROCHITAI.txt'
   Copy-Item (Join-Path $PSScriptRoot 'windows_preview_ru.txt') $previewGuide
 }
 
 if ($Stage -in @('all', 'smoke')) {
-  $exe = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\RSHR-Draft.exe'
+  $exe = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\RSHR-Draft-CLI.exe'
   if (!(Test-Path $exe)) { throw 'Package stage must run before smoke testing.' }
   & $python (Join-Path $PSScriptRoot 'tests\smoke_executable.py') $exe
   if ($LASTEXITCODE -ne 0) { throw 'Executable smoke test failed.' }
+  & $python (Join-Path $PSScriptRoot 'tests\smoke_desktop.py')
+  if ($LASTEXITCODE -ne 0) { throw 'Desktop workflow smoke test failed.' }
   Write-Host "Built and smoke-tested $exe"
 }
