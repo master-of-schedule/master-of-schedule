@@ -94,6 +94,14 @@ The second pass used the first pass's exported grid as its source. Both preserve
 
 This verifies the preserve-mode workflow for a feasible completion and its behavior when the fixed grid blocks a late requirement. The fixture started from a known-good timetable. It measures completion on this workload, with most placements already fixed.
 
+### Starting with an empty own-school grid
+
+The December 14 native workflow check used the full September lesson list and the approved rule snapshot. A separate template retained only 83 partner placements, including 26 links that the normal reconciliation step could match exactly. The compiled job had no source time or room for any of the 1,452 own-school occurrences. The original source and rules were verified unchanged.
+
+With four workers, the CLI saved a complete draft after 2:47 and finished after 4:14 of a 15-minute budget. Independent validation and the RSHR parser and checker accepted the checkpoint and final draft. The final draft placed all 1,535 lessons with zero class or group gaps, zero unplaced lessons, zero conflicts in the RSHR check, and all 83 partner times and rooms unchanged. Omitting the required partner placements blocked compilation, as expected.
+
+The quality pass reduced teacher gaps from 230 to 221 and late class starts from 26 to zero. The September revision benchmark reached 179 teacher gaps with an existing grid. The blank-grid result verifies mandatory feasibility for the Windows pilot. Teacher-gap quality from a blank grid remains a separate measure for that pilot.
+
 The first isolated preview was rejected by the stakeholder. The app's own checker reports 15 group gaps and zero class gaps. The native model and validator enforced only class-level gaplessness, so they accepted an invalid children's timetable. Group-gap absence is a hard rule. The preview artifact must not be used or sent again. A separate 5th/6th-grade labor-teacher day rule was also stated: each such teacher works with only one of those grades on a day. The rejected draft happens to satisfy it on all 12 applicable teacher-days, but the rule must be encoded and independently checked rather than inferred from that coincidence.
 
 The model now uses the Groups table to forbid a single-group lesson that strands its paired group between earlier and later instruction. A separate validator reproduces the app's paired-group window rule; it finds exactly the 15 rejected windows. The teacher/subject/grade-day restriction is an optional reviewed policy rule, enforced in the model and validator. Synthetic regression cases and the full app test/build gates pass. The replacement preview passed both the native validator and the app's own gap check.
