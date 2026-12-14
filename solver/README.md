@@ -75,11 +75,13 @@ The optional policy can also restrict a teacher to one listed grade per day
 for a named subject; the validator checks this after solving.
 
 `build_windows.ps1` creates a one-folder PyInstaller build on Windows with
-Python 3.11 in the build environment. It runs the native tests and a synthetic
-end-to-end solve and preview-export smoke test through the generated `.exe`. The manual GitHub Actions
-workflow `Native draft preview` runs that script on this feature branch and uploads a preview folder.
-The CI build and executable smoke test passed. The artifact still needs a clean Windows 10 x64 test without Python installed;
-the build environment's Python does not prove that condition.
+Python 3.11 in the build environment. The bundle includes a Russian quick-start
+guide, `PROCHITAI.txt`. After extracting the artifact, keep the executable and
+`_internal` together. The `Native draft preview` GitHub workflow builds the
+bundle and runs synthetic checks through a relocated copy of the `.exe`, with
+Python removed from its search path. It checks blank-grid generation with a
+partner anchor, adding lessons later, and exporting both drafts for review.
+A separate Windows 10 x64 pilot is needed to verify the school environment.
 
 `preview-export` accepts only a complete, independently valid result for the
 exact export and rule snapshot that produced it. It adds a technical timetable

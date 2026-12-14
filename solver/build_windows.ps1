@@ -40,6 +40,8 @@ if ($Stage -in @('all', 'package')) {
     --specpath (Join-Path $PSScriptRoot 'build\pyinstaller') `
     (Join-Path $PSScriptRoot 'launcher.py')
   if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
+  $previewGuide = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\PROCHITAI.txt'
+  Copy-Item (Join-Path $PSScriptRoot 'windows_preview_ru.txt') $previewGuide
 }
 
 if ($Stage -in @('all', 'smoke')) {
