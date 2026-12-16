@@ -2,6 +2,14 @@
 
 Use synthetic data for repeatable checks. Run the full test suites and production builds of both РШР and РН before a release.
 
+## GitHub release tags
+
+- `vX.Y.Z` builds and releases РШР.
+- `workload/vX.Y.Z` builds and releases РН.
+- `solver/vX.Y.Z` builds, tests and releases the Windows solver ZIP. Use a suffix such as `-alpha.1` for an alpha.
+
+Push only the tags for products being released. GitHub builds the public assets from the corresponding tags.
+
 ## РШР: browser standalone HTML
 
 1. Open the built `index.html` in Microsoft Edge. Edit a lesson without pressing «Сохранить действие», then press «Сохранить файл». In the file picker, check that the backup warning stays active until the file is written. In the download fallback, expect a download-started notice and an active backup warning.

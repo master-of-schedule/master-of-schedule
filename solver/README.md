@@ -92,6 +92,12 @@ Use **Сохранить диагностику…** in the window to export DLL
 checks, along with the last background failure. It does not record timetable
 or rules contents.
 
+Publish an approved version by pushing its `solver/vX.Y.Z` tag, with a matching
+entry in [the changelog](CHANGELOG.md). The release workflow builds Windows x64,
+packages the desktop app and a synthetic example, and tests the extracted ZIP
+before publishing it. A prerelease suffix such as `-alpha.1` marks it as an
+alpha release. Keep local preview ZIPs for direct stakeholder handoff.
+
 `preview-export` accepts only a complete, independently valid result for the
 exact export and rule snapshot that produced it. It adds a technical timetable
 version to a new export file without changing the source. Open the output in a

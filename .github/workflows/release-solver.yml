@@ -1,0 +1,83 @@
+name: Release Solver
+
+on:
+  push:
+    tags:
+      - 'solver/v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: solver-release-${{ github.ref }}
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          architecture: x64
+
+      - name: Install dependencies, run tests and build
+        shell: pwsh
+        run: |
+          $buildScript = Join-Path $PWD 'solver/build_windows.ps1'
+          & $buildScript -Stage install
+          & $buildScript -Stage tests
+          & $buildScript -Stage package
+
+      - name: Package and test the release ZIP
+        id: package
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $build = Join-Path $PWD 'solver/build/windows-dist/RSHR-Draft'
+          $output = Join-Path $env:RUNNER_TEMP 'solver-release'
+          $python = Join-Path $PWD 'solver/.venv/Scripts/python.exe'
+          $zip = & $python ./solver/package_release.py $env:TAG $build $output
+          if ($LASTEXITCODE -ne 0) { throw 'Solver release packaging failed.' }
+
+          $unpacked = Join-Path $output 'check'
+          & $python -m zipfile -e $zip $unpacked
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the release ZIP.' }
+          $app = Join-Path $unpacked 'RSHR-Draft'
+          # The CLI exercises the exact extracted runtime. It is not in the release ZIP.
+          Copy-Item (Join-Path $build 'RSHR-Draft-CLI.exe') $app
+          ./solver/build_windows.ps1 -Stage smoke -PackageDirectory $app
+
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "notes=$(Join-Path $output 'release-notes.md')" >> $env:GITHUB_OUTPUT
+
+      - name: Publish the tested solver release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ steps.package.outputs.zip }}
+          NOTES: ${{ steps.package.outputs.notes }}
+        run: |
+          $version = $env:TAG.Substring('solver/v'.Length)
+          $flags = @('--verify-tag', '--latest=false', '--draft')
+          if ($version.Contains('-')) { $flags += '--prerelease' }
+
+          $existing = gh release view $env:TAG --json isDraft,assets 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG @flags --title "РШР — составитель расписания $version" --notes-file $env:NOTES
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
+          } else {
+            $release = $existing | ConvertFrom-Json
+            if (!$release.isDraft) {
+              if ($release.assets.name -contains (Split-Path $env:ZIP -Leaf)) { exit 0 }
+              throw 'This tag already has a published release without the solver ZIP.'
+            }
+          }
+
+          gh release upload $env:TAG $env:ZIP --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload the solver ZIP.' }
+          gh release edit $env:TAG --draft=false --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the solver release.' }
