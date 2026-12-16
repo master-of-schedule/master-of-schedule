@@ -12,10 +12,11 @@ Push only the tags for products being released. GitHub builds the public assets 
 
 ## РШР: browser standalone HTML
 
-1. Open the built `index.html` in Microsoft Edge. Edit a lesson without pressing «Сохранить действие», then press «Сохранить файл». In the file picker, check that the backup warning stays active until the file is written. In the download fallback, check that «Скачивание завершено» clears the warning only after confirmation and preserves newer changes.
+1. On Windows, open the built `index.html` as a local file in an Edge profile without a Microsoft account. Edit a lesson without pressing «Сохранить действие», then press «Сохранить файл». In the file picker, check that the backup warning stays active until the file is written. In the download fallback, check that «Скачивание завершено» clears the warning only after confirmation and preserves newer changes.
 2. Complete the browser save dialog. After a confirmed write, verify that the warning clears. Import the resulting JSON in a fresh browser profile and verify that the unsaved editor change is present. Check the named lesson list and version link as well.
 3. Cancel the browser save dialog. The backup warning must remain. Change a teacher or lesson list, switch schedule versions, and check that the warning still remains.
-4. Repeat with a configured JSON export folder: allow access and verify the file contents; deny access and verify an explicit error with no false success notice.
+4. Open «Экспорт» for a day with changes and replacements. Select a folder and use «Скачать для мессенджера» and the separate replacement download. Open the resulting PNGs. Repeat in Edge after revoking the folder permission. Denying permission must fall back to downloads, while allowing it again must restore writes to the selected folder.
+5. Configure a separate JSON export folder. Check the contents of the resulting JSON, then deny access to that folder and run the messenger export again. Check that the other destinations still work and the failure is reported.
 
 ## РШР: desktop app
 

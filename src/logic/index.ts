@@ -134,8 +134,9 @@ export {
   buildReplacementsImage,
   downloadCanvasAsPng,
   saveCanvasPngToFolder,
+  savePngCanvases,
 } from './export-image';
-export type { ClassesImageData, TeacherImageData, TeacherChangeDetail, ReplacementEntry } from './export-image';
+export type { ClassesImageData, TeacherImageData, TeacherChangeDetail, ReplacementEntry, PngSaveOutcome } from './export-image';
 
 export { runIndependentSaveTasks } from './saveReliability';
 export type { NamedSaveTask } from './saveReliability';
