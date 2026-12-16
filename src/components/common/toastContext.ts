@@ -5,6 +5,7 @@ export type ToastType = 'success' | 'error' | 'info' | 'warning';
 export interface ToastAction {
   label: string;
   onClick: () => void | Promise<void>;
+  dismissOnClick?: boolean;
 }
 
 export interface ToastContextValue {

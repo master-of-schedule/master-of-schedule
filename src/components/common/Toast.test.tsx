@@ -3,12 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from './Toast';
 import { useToast } from './toastContext';
 
-function Trigger({ onOpen }: { onOpen: () => void }) {
+function Trigger({ onOpen, dismissOnClick }: { onOpen: () => void; dismissOnClick?: boolean }) {
   const { showToast } = useToast();
   return (
     <button onClick={() => showToast('Доступна версия 3.41.0', 'info', 0, {
       label: 'Открыть выпуск',
       onClick: onOpen,
+      dismissOnClick,
     })}>
       Показать
     </button>
@@ -28,5 +29,16 @@ describe('Toast action', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть уведомление' }));
     expect(screen.queryByText('Доступна версия 3.41.0')).not.toBeInTheDocument();
+  });
+
+  it('dismisses the notification when the action requests it', () => {
+    const onOpen = vi.fn();
+    render(<ToastProvider><Trigger onOpen={onOpen} dismissOnClick /></ToastProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Показать' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть выпуск' }));
+
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });
