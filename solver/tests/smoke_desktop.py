@@ -52,8 +52,25 @@ def main():
             assert sum(_placements(saved["scheduleVersions"][-1]).values()) == 3
             assert not (_placements(fixture["scheduleVersions"][0]) - _placements(saved["scheduleVersions"][-1]))
             assert all(button.winfo_viewable() for button in (window.check_button, window.solve_button,
-                                                            window.stop_button, window.save_button))
+                                                            window.stop_button, window.save_button,
+                                                            window.diagnostic_button))
             print("Desktop widgets selected files, checked inputs, ran the solver and saved a preview.")
+
+            error = ImportError("DLL load failed while importing cp_model_helper: The specified module could not be found.")
+            with (patch("draft_solver.desktop.run_draft", side_effect=error),
+                  patch("draft_solver.desktop.filedialog.askdirectory", return_value=str(path))):
+                window.solve_button.invoke()
+                _wait(root, lambda: window.busy is None)
+            assert "Сохранить диагностику" in window.details.get("1.0", "end")
+            report = path / "rshr-diagnostics.txt"
+            with (patch("draft_solver.desktop.filedialog.asksaveasfilename", return_value=str(report)),
+                  patch("draft_solver.desktop.messagebox.showinfo")):
+                window.diagnostic_button.invoke()
+            diagnostics = report.read_text(encoding="utf-8-sig")
+            assert "Failed step: solve" in diagnostics
+            assert "Traceback" in diagnostics and str(error) in diagnostics
+            assert str(source) not in diagnostics and str(rules) not in diagnostics
+            print("Desktop saved a diagnostic report for a failed solver import.")
     finally:
         root.destroy()
 

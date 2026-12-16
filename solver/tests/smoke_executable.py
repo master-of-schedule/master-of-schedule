@@ -10,6 +10,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+from draft_solver.desktop import ORTOOLS_DLLS, WINDOWS_RUNTIME_DLLS
 from test_preflight import export_fixture, rules_fixture
 
 
@@ -87,8 +88,13 @@ def main(executable: Path) -> int:
         env = os.environ.copy()
         if os.name == "nt":
             # Run a relocated copy without the Python installation used to build it.
-            if not any((executable.parent / "_internal").glob("python3*.dll")):
+            internal = executable.parent / "_internal"
+            if not any(internal.glob("python3*.dll")):
                 raise ValueError("The package does not contain its Python runtime.")
+            missing = [name for name in ORTOOLS_DLLS if not (internal / "ortools" / ".libs" / name).is_file()]
+            missing.extend(name for name in WINDOWS_RUNTIME_DLLS if not (internal / name).is_file())
+            if missing:
+                raise ValueError(f"Windows libraries missing from the package: {', '.join(missing)}")
             relocated = root / "Переносная папка"
             shutil.copytree(executable.parent, relocated)
             executable = relocated / executable.name
@@ -121,9 +127,10 @@ def main(executable: Path) -> int:
             marker = root / "gui-ready.txt"
             subprocess.run([str(executable.with_name("RSHR-Draft.exe")), "--smoke-marker", str(marker)],
                            cwd=root, env=env, check=True, timeout=30)
-            if marker.read_text(encoding="utf-8").strip() != "ready":
-                raise ValueError("The packaged desktop window did not appear.")
-            print("The bundled desktop window opened successfully.")
+            report = marker.read_text(encoding="utf-8")
+            if not report.startswith("ready\n") or "DLL inventory and load checks" not in report:
+                raise ValueError("The packaged desktop window did not open and report Windows libraries.")
+            print(report)
         print("Executable placed a blank grid and then added two lessons while preserving the previous placements.")
         return 0
 

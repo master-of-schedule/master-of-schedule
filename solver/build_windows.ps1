@@ -1,6 +1,7 @@
 param(
   [ValidateSet('all', 'install', 'tests', 'package', 'smoke')]
-  [string]$Stage = 'all'
+  [string]$Stage = 'all',
+  [string]$PackageDirectory = (Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +44,7 @@ if ($Stage -in @('all', 'package')) {
 }
 
 if ($Stage -in @('all', 'smoke')) {
-  $exe = Join-Path $PSScriptRoot 'build\windows-dist\RSHR-Draft\RSHR-Draft-CLI.exe'
+  $exe = Join-Path $PackageDirectory 'RSHR-Draft-CLI.exe'
   if (!(Test-Path $exe)) { throw 'Package stage must run before smoke testing.' }
   & $python (Join-Path $PSScriptRoot 'tests\smoke_executable.py') $exe
   if ($LASTEXITCODE -ne 0) { throw 'Executable smoke test failed.' }

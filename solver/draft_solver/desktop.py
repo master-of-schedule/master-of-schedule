@@ -1,10 +1,17 @@
 """Russian-language desktop workflow for the standalone solver."""
 
+import os
+import platform
 import queue
 import re
+import sys
 import threading
 import time
 import tkinter as tk
+import traceback
+from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
@@ -25,6 +32,79 @@ PHASES = {
     "bestValidated": "Черновик готов. Поиск улучшений продолжается",
     "polishStarted": "Уменьшаем окна учителей",
 }
+WINDOWS_RUNTIME_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+# Native libraries in the pinned OR-Tools Windows wheel.
+ORTOOLS_DLLS = ("zlib1.dll", "bz2.dll", "abseil_dll.dll", "libutf8_validity.dll", "re2.dll",
+                "libprotobuf.dll", "highs.dll", "libscip.dll", "ortools.dll")
+
+
+def _probe_dll(path):
+    import ctypes
+    from _ctypes import FreeLibrary
+
+    try:
+        library = ctypes.WinDLL(str(path))
+    except OSError as error:
+        # The path is reported relative to the bundle below. Windows' error
+        # text may contain the absolute path and user name.
+        return f"load failed (WinError {getattr(error, 'winerror', error.errno)})"
+    FreeLibrary(library._handle)
+    return "loaded"
+
+
+def _windows_dll_report(bundle, ortools, system32):
+    libraries = ortools / ".libs"
+    locations = [("ortools/.libs", libraries), ("application", bundle)]
+    lines = [f"{label}: {'present' if folder.is_dir() else 'missing'}" for label, folder in locations]
+    names = (*ORTOOLS_DLLS, *WINDOWS_RUNTIME_DLLS, f"python{sys.version_info.major}{sys.version_info.minor}.dll")
+    for name in names:
+        candidates = locations if name in ORTOOLS_DLLS else [*locations, ("System32", system32)]
+        found = [f"{label}: {_probe_dll(folder / name)}" for label, folder in candidates
+                 if (folder / name).is_file()]
+        lines.append(f"{name} — {', '.join(found) if found else 'missing from checked locations'}")
+
+    helpers = sorted((ortools / "sat" / "python").glob("cp_model_helper*.pyd"))
+    if not helpers:
+        lines.append("cp_model_helper — missing from ortools/sat/python")
+    for helper in helpers:
+        baseline = _probe_dll(helper)
+        lines.append(f"{helper.name} — {baseline}")
+        if baseline != "loaded" and libraries.is_dir():
+            with os.add_dll_directory(libraries):
+                lines.append(f"{helper.name} with ortools/.libs on the DLL search path — {_probe_dll(helper)}")
+    return lines
+
+
+def _failure_trace(stage, error):
+    lines = [f"Failed step: {stage}", "Traceback (most recent call last):"]
+    for frame in traceback.extract_tb(error.__traceback__):
+        lines.append(f"  {Path(frame.filename).name}:{frame.lineno} in {frame.name}")
+    if isinstance(error, ImportError) or getattr(error, "winerror", None) in (126, 127, 193, 1114):
+        lines.append(f"{type(error).__name__}: {error}")
+    else:
+        lines.append(type(error).__name__)
+    return lines
+
+
+def _diagnostic_report(failure_trace):
+    try:
+        ortools_version = version("ortools")
+    except PackageNotFoundError:
+        ortools_version = "unknown"
+    bundle = getattr(sys, "_MEIPASS", None)
+    lines = ["RSHR Draft — diagnostics", datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             f"OS: {platform.platform()} ({platform.machine()})", f"Python: {platform.python_version()}",
+             f"OR-Tools: {ortools_version}", f"Packaged: {'yes' if bundle else 'no'}"]
+    if failure_trace:
+        lines.extend(("", *failure_trace))
+    if os.name == "nt":
+        spec = find_spec("ortools")
+        ortools = Path(spec.origin).parent if spec and spec.origin else Path(bundle or sys.prefix) / "ortools"
+        application = Path(bundle) if bundle else Path(sys.executable).parent
+        system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+        lines.extend(("", "DLL inventory and load checks"))
+        lines.extend(_windows_dll_report(application, ortools, system32))
+    return "\n".join(lines) + "\n"
 
 
 def _describe_issue(issue):
@@ -69,6 +149,7 @@ class DraftWindow:
         self.has_draft = False
         self.busy = None
         self.started_at = None
+        self.failure_trace = []
         self.events = queue.Queue()
         self.cancel = threading.Event()
 
@@ -104,7 +185,9 @@ class DraftWindow:
         self.limit_box.grid(row=7, column=1, sticky="w", pady=4)
         ttk.Separator(panel).grid(row=8, column=0, columnspan=3, sticky="ew", pady=(15, 11))
         ttk.Label(panel, text="Проверка данных", font=("TkDefaultFont", 10, "bold")).grid(
-            row=9, column=0, columnspan=3, sticky="w", pady=(0, 5))
+            row=9, column=0, columnspan=2, sticky="w", pady=(0, 5))
+        self.diagnostic_button = ttk.Button(panel, text="Сохранить диагностику…", command=self._save_diagnostic)
+        self.diagnostic_button.grid(row=9, column=2, sticky="e", pady=(0, 5))
         self.details = ScrolledText(panel, height=6, width=58, wrap="word", font="TkDefaultFont",
                                     background="white", relief="solid", borderwidth=1,
                                     padx=8, pady=6, state="disabled")
@@ -204,6 +287,7 @@ class DraftWindow:
 
     def _controls(self):
         unlocked = self.busy is None
+        self.diagnostic_button.configure(state="normal" if unlocked else "disabled")
         for widget in (self.export_button, self.rules_button, self.links_button, self.limit_box):
             widget.configure(state="normal" if unlocked else "disabled")
         for widget in (self.list_box, self.version_box, self.mode_box):
@@ -222,7 +306,7 @@ class DraftWindow:
             try:
                 self.events.put((stage, work()))
             except Exception as error:
-                self.events.put(("error", error))
+                self.events.put(("error", (str(error), _failure_trace(stage, error))))
 
         threading.Thread(target=worker, daemon=False).start()
 
@@ -263,6 +347,20 @@ class DraftWindow:
         self.cancel.set()
         self.status.set("Останавливаем расчёт…")
         self._controls()
+
+    def _save_diagnostic(self):
+        path = filedialog.asksaveasfilename(parent=self.root, title="Сохранить диагностику",
+                                           initialfile="rshr-diagnostics.txt", defaultextension=".txt",
+                                           filetypes=[("Текстовый файл", "*.txt")])
+        if not path:
+            return
+        try:
+            Path(path).write_text(_diagnostic_report(self.failure_trace), encoding="utf-8-sig")
+        except OSError as error:
+            messagebox.showerror("Диагностика", f"Не удалось сохранить отчёт.\n\n{error}", parent=self.root)
+        else:
+            messagebox.showinfo("Диагностика", "Отчёт сохранён. Его можно отправить для разбора ошибки.",
+                                parent=self.root)
 
     def _save(self):
         path = filedialog.asksaveasfilename(parent=self.root, title="Сохранить черновик для РШР",
@@ -324,8 +422,9 @@ class DraftWindow:
                 else:
                     self.status.set("Поиск завершился, полный черновик пока не найден.")
             else:
+                message, self.failure_trace = value
                 self.status.set("Не удалось завершить действие.")
-                self._set_details(str(value))
+                self._set_details(f"{message}\n\nДля разбора ошибки нажмите «Сохранить диагностику…».")
             self._controls()
         self.root.after(100, self._poll)
 
@@ -343,9 +442,11 @@ def main(smoke_marker: Path | None = None):
     DraftWindow(root)
     if smoke_marker is not None:
         def verify_window():
-            if root.winfo_viewable():
-                smoke_marker.write_text("ready\n", encoding="utf-8")
-            root.destroy()
+            try:
+                if root.winfo_viewable():
+                    smoke_marker.write_text("ready\n" + _diagnostic_report([]), encoding="utf-8")
+            finally:
+                root.destroy()
 
         root.after(100, verify_window)
     root.mainloop()

@@ -83,10 +83,14 @@ for an isolated РШР session. The companion keeps the input snapshot and best
 checkpoint in a separate run folder. The console commands remain available
 through `RSHR-Draft-CLI.exe`.
 
-The `Native draft preview` GitHub workflow checks that the packaged window
-opens and that a relocated CLI can generate a blank-grid draft, add lessons
-later and export both drafts with Python removed from its search path. A
+The `Native draft preview` workflow downloads the uploaded archive before it
+checks the packaged window and runs a relocated CLI through blank-grid and
+completion scenarios without Python on the search path. The download must
+include `ortools/.libs`, which the artifact uploader otherwise skips. A
 separate Windows 10 x64 pilot is needed to verify the school environment.
+Use **Сохранить диагностику…** in the window to export DLL inventory and load
+checks, along with the last background failure. It does not record timetable
+or rules contents.
 
 `preview-export` accepts only a complete, independently valid result for the
 exact export and rule snapshot that produced it. It adds a technical timetable
