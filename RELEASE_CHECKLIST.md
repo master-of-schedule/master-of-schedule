@@ -4,8 +4,8 @@ Use synthetic data for repeatable checks. Run the full test suites and productio
 
 ## РШР: browser standalone HTML
 
-1. Open the built `index.html` in Microsoft Edge. Edit a lesson without pressing «Сохранить действие», then press «Сохранить файл». The notice must say that the browser save/download flow started, not that the file is already saved.
-2. Complete the browser save dialog. Import the resulting JSON in a fresh browser profile and verify that the unsaved editor change is present. Check the named lesson list and version link as well.
+1. Open the built `index.html` in Microsoft Edge. Edit a lesson without pressing «Сохранить действие», then press «Сохранить файл». In the file picker, check that the backup warning stays active until the file is written. In the download fallback, expect a download-started notice and an active backup warning.
+2. Complete the browser save dialog. After a confirmed write, verify that the warning clears. Import the resulting JSON in a fresh browser profile and verify that the unsaved editor change is present. Check the named lesson list and version link as well.
 3. Cancel the browser save dialog. The backup warning must remain. Change a teacher or lesson list, switch schedule versions, and check that the warning still remains.
 4. Repeat with a configured JSON export folder: allow access and verify the file contents; deny access and verify an explicit error with no false success notice.
 
