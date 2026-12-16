@@ -7,8 +7,7 @@ import type { Day, LessonNumber, Room, ScheduledLesson, LessonRequirement, Teach
 import { useUIStore, useDataStore, useScheduleStore, usePartnerStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
 import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
-import { exportToJson, saveJsonFile } from '@/db/import-export';
-import { captureEditorBackup } from '@/logic/editorBackup';
+import { saveTimetableBackup } from '@/logic/saveTimetableBackup';
 import {
   createScheduledLesson,
   copyScheduledLesson,
@@ -49,7 +48,7 @@ import { useToast } from '@/components/common/toastContext';
 import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
 import { useActiveRequirements } from '@/hooks/useActiveRequirements';
-import { formatTimetableJsonFilename } from '@/utils/dateFormat';
+import { roomPickerStudentCount } from '@/logic/roomPickerStudentCount';
 import styles from './EditorPage.module.css';
 
 export function EditorPage() {
@@ -91,7 +90,7 @@ export function EditorPage() {
   const {
     assignLesson, replaceLesson, moveLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
     historyIndex, historyLength, schedule, versionType,
-    isDirty, jsonIsDirty, markJsonSaved, temporaryLessons, mergePartnerLesson,
+    isDirty, jsonIsDirty, temporaryLessons, mergePartnerLesson,
   } = useScheduleStore(useShallow((s) => ({
     assignLesson: s.assignLesson,
     replaceLesson: s.replaceLesson,
@@ -108,7 +107,6 @@ export function EditorPage() {
     versionType: s.versionType,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
-    markJsonSaved: s.markJsonSaved,
     temporaryLessons: s.temporaryLessons,
     mergePartnerLesson: s.mergePartnerLesson,
   })));
@@ -124,13 +122,12 @@ export function EditorPage() {
   const [cleanupDeletionIds, setCleanupDeletionIds] = useState<Set<string>>(() => new Set());
   const { showToast } = useToast();
 
-  // Student count for current class (used for room capacity validation)
-  // For group lessons, skip capacity check (any group fits any room)
+  // The class size is independent of the current selection; each room picker
+  // applies the policy for the lesson it is actually placing or moving.
   const currentClassStudentCount = useMemo(() => {
     if (!currentClass) return undefined;
-    if (selectedLesson?.type === 'group') return undefined;
     return classes.find(c => c.name === currentClass)?.studentCount;
-  }, [currentClass, classes, selectedLesson]);
+  }, [currentClass, classes]);
 
   // Contextual hint based on current editor state
   const hintText = useMemo(() => {
@@ -346,20 +343,12 @@ export function EditorPage() {
 
   const handleSaveJson = useCallback(async () => {
     try {
-      const snapshot = useScheduleStore.getState();
-      const json = await exportToJson(captureEditorBackup(snapshot));
-      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
-      if (result === 'cancelled') return;
-      if (result === 'saved') markJsonSaved(snapshot.revision);
-      showToast(
-        result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
-        result === 'saved' ? 'success' : 'info'
-      );
+      await saveTimetableBackup(showToast);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Ошибка экспорта';
       showToast(msg, 'error');
     }
-  }, [markJsonSaved, showToast]);
+  }, [showToast]);
 
   // Handle cell click to assign lesson (or paste copied lesson)
   const handleAssignLesson = useCallback(
@@ -393,9 +382,10 @@ export function EditorPage() {
 
         // Check room availability
         if (lesson.room) {
-          const targetStudentCount = req.type === 'group'
-            ? undefined
-            : classes.find(c => c.name === currentClass)?.studentCount;
+          const targetStudentCount = roomPickerStudentCount(
+            classes.find(c => c.name === currentClass)?.studentCount,
+            req,
+          );
           const roomFree = isRoomAvailable(schedule, rooms, lesson.room, day, lessonNum, classes, targetStudentCount, currentClass);
           if (!roomFree) {
             let occupant = '';
@@ -853,8 +843,9 @@ export function EditorPage() {
           lessonNum={roomDialogData.lessonNum}
           preferredSubject={selectedLesson?.subject}
           preferredRoom={selectedLesson ? teachers[selectedLesson.teacher]?.defaultRoom : undefined}
-          studentCount={currentClassStudentCount}
+          studentCount={roomPickerStudentCount(currentClassStudentCount, selectedLesson)}
           targetClassName={currentClass ?? undefined}
+          targetGroup={selectedLesson?.type === 'group' ? selectedLesson.classOrGroup : undefined}
           allowUnavailable={roomDialogData.forceOverride}
         />
       )}
@@ -869,8 +860,12 @@ export function EditorPage() {
           lessonNum={changeRoomDialogData.lessonNum}
           preferredSubject={changeRoomDialogData.subject}
           preferredRoom={teachers[changeRoomDialogData.teacher]?.defaultRoom}
-          studentCount={changeRoomDialogData.isGroup ? undefined : currentClassStudentCount}
+          studentCount={roomPickerStudentCount(
+            currentClassStudentCount,
+            changeRoomDialogData.isGroup ? { type: 'group' } : undefined,
+          )}
           targetClassName={currentClass ?? undefined}
+          targetGroup={currentClass ? schedule[currentClass]?.[changeRoomDialogData.day]?.[changeRoomDialogData.lessonNum]?.lessons[changeRoomDialogData.lessonIndex]?.group : undefined}
         />
       )}
 
@@ -887,8 +882,9 @@ export function EditorPage() {
           lessonNum={moveRoomDialogData.lessonNum}
           preferredSubject={movingLesson.lesson.subject}
           preferredRoom={teachers[movingLesson.lesson.teacher]?.defaultRoom}
-          studentCount={currentClassStudentCount}
+          studentCount={roomPickerStudentCount(currentClassStudentCount, movingLesson.lesson)}
           targetClassName={currentClass ?? undefined}
+          targetGroup={movingLesson.lesson.group}
           allowUnavailable={moveRoomDialogData.forceOverride}
         />
       )}

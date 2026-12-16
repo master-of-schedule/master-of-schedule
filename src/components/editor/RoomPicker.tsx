@@ -21,6 +21,7 @@ interface RoomPickerProps {
   /** Student count for capacity validation */
   studentCount?: number;
   targetClassName?: string;
+  targetGroup?: string;
   allowUnavailable?: boolean;
 }
 
@@ -34,6 +35,7 @@ export function RoomPicker({
   preferredRoom,
   studentCount,
   targetClassName,
+  targetGroup,
   allowUnavailable = false,
 }: RoomPickerProps) {
   const rooms = useDataStore((state) => state.rooms);
@@ -47,8 +49,8 @@ export function RoomPicker({
   const roomList = useMemo(() => Object.values(rooms), [rooms]);
 
   const availableRooms = useMemo(
-    () => getAvailableRooms(schedule, rooms, day, lessonNum, classes, studentCount, targetClassName),
-    [schedule, rooms, day, lessonNum, classes, studentCount, targetClassName]
+    () => getAvailableRooms(schedule, rooms, day, lessonNum, classes, studentCount, targetClassName, targetGroup),
+    [schedule, rooms, day, lessonNum, classes, studentCount, targetClassName, targetGroup]
   );
 
   const availableRoomIds = useMemo(

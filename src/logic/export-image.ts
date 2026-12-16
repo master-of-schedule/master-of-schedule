@@ -4,6 +4,7 @@
  */
 
 import type { LessonNumber } from '@/types';
+import { writeFileContents } from './saveReliability';
 
 // Re-export everything from the data module so callers need no changes
 export type {
@@ -563,27 +564,31 @@ export function buildReplacementsImage(entries: ReplacementEntry[], title: strin
 
 // ─── Download ─────────────────────────────────────────────────
 
+function encodeCanvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Не удалось подготовить изображение'));
+    }, 'image/png');
+  });
+}
+
 /**
  * Download a canvas as PNG file via browser blob link (fallback path).
  */
-export function downloadCanvasAsPng(canvas: HTMLCanvasElement, filename: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Не удалось подготовить изображение'));
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      resolve();
-    }, 'image/png');
-  });
+export async function downloadCanvasAsPng(canvas: HTMLCanvasElement, filename: string): Promise<void> {
+  const blob = await encodeCanvasPng(canvas);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  try {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**
@@ -595,11 +600,29 @@ export async function saveCanvasPngToFolder(
   filename: string,
   dirHandle: FileSystemDirectoryHandle,
 ): Promise<void> {
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas toBlob failed')), 'image/png')
-  );
+  const blob = await encodeCanvasPng(canvas);
   const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-  const writable = await fileHandle.createWritable();
-  await writable.write(blob);
-  await writable.close();
+  await writeFileContents(fileHandle, blob);
+}
+
+export type PngSaveOutcome = 'saved' | 'download-started' | 'folder-fallback';
+
+/** Report confirmed folder writes separately from downloads handed to the browser. */
+export async function savePngCanvases(
+  canvases: ReadonlyArray<readonly [HTMLCanvasElement, string]>,
+  folder: FileSystemDirectoryHandle | null,
+): Promise<PngSaveOutcome> {
+  if (!folder) {
+    await Promise.all(canvases.map(([canvas, name]) => downloadCanvasAsPng(canvas, name)));
+    return 'download-started';
+  }
+
+  const writes = await Promise.allSettled(
+    canvases.map(([canvas, name]) => saveCanvasPngToFolder(canvas, name, folder)),
+  );
+  const failed = canvases.filter((_, index) => writes[index].status === 'rejected');
+  if (failed.length === 0) return 'saved';
+
+  await Promise.all(failed.map(([canvas, name]) => downloadCanvasAsPng(canvas, name)));
+  return 'folder-fallback';
 }

@@ -11,8 +11,6 @@ import {
   pickExcelFile,
   importFromExcel,
   importLessonListsFromExcel,
-  exportToJson,
-  saveJsonFile,
   downloadExcelTemplate,
   pickJsonFile,
   parseExportData,
@@ -22,6 +20,7 @@ import { previewSelectiveTransfer, applySelectiveTransfer, type SelectiveTransfe
 import { createBackup } from '@/db/backup';
 import { getVersionsByType, getVersion, deleteVersion, setActiveTemplate, getActiveTemplate } from '@/db';
 import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
+import { saveTimetableBackup } from '@/logic/saveTimetableBackup';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { ImportConfirmModal } from '@/components/common/ImportConfirmModal';
@@ -34,7 +33,7 @@ import { useBackupList } from '@/hooks/useBackupList';
 import { useSaveAsModal } from '@/hooks/useSaveAsModal';
 import { useCreateWeeklyModal } from '@/hooks/useCreateWeeklyModal';
 import { useJsonImportModal } from '@/hooks/useJsonImportModal';
-import { formatTimetableJsonFilename, formatWeekShort } from '@/utils/dateFormat';
+import { formatWeekShort } from '@/utils/dateFormat';
 import { AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { selectWeeklyBaseTemplate } from '@/logic/weeklyBaseTemplate';
 import { captureEditorBackup } from '@/logic/editorBackup';
@@ -158,7 +157,6 @@ export function StartPage() {
     jsonIsDirty,
     versionId,
     versionName,
-    markJsonSaved,
   } = useScheduleStore(useShallow((s) => ({
     newSchedule: s.newSchedule,
     loadSchedule: s.loadSchedule,
@@ -166,7 +164,6 @@ export function StartPage() {
     jsonIsDirty: s.jsonIsDirty,
     versionId: s.versionId,
     versionName: s.versionName,
-    markJsonSaved: s.markJsonSaved,
   })));
 
   const hasData = Object.keys(teachers).length > 0 || classes.length > 0 || requirements.length > 0;
@@ -397,21 +394,13 @@ export function StartPage() {
   // Handle JSON export
   const handleExportJson = useCallback(async () => {
     try {
-      const snapshot = useScheduleStore.getState();
-      const json = await exportToJson(captureEditorBackup(snapshot));
-      const result = await saveJsonFile(json, formatTimetableJsonFilename(new Date()));
-      if (result === 'cancelled') return;
-      if (result === 'saved') markJsonSaved(snapshot.revision);
-      showToast(
-        result === 'saved' ? 'Файл сохранён' : 'Окно сохранения открыто в браузере',
-        result === 'saved' ? 'success' : 'info'
-      );
+      await saveTimetableBackup(showToast);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Ошибка экспорта';
       setImportError(msg);
       showToast(msg, 'error');
     }
-  }, [showToast, markJsonSaved]);
+  }, [showToast]);
 
   // Create new schedule and open editor
   const handleCreate = useCallback((type: VersionType) => {

@@ -346,6 +346,21 @@ describe('dataStore mutations', () => {
       ]);
     });
 
+    it('does not create a spacing-variant duplicate of an existing group', async () => {
+      useDataStore.setState({
+        groups: [{ id: 'group-1', className: '6-е', name: '6-е (м)', index: '(м)' }],
+      });
+
+      await expect(useDataStore.getState().addRequirement({
+        type: 'group', classOrGroup: '6-е(м)', className: '6-е',
+        subject: 'Труд', teacher: 'Учитель А', countPerWeek: 2,
+      })).rejects.toThrow('GROUP_NAME_CONFLICT');
+
+      expect(db.addLessonRequirement).not.toHaveBeenCalled();
+      expect(db.addGroup).not.toHaveBeenCalled();
+      expect(useDataStore.getState().lessonRequirements).toHaveLength(0);
+    });
+
     it('updateRequirement updates requirement in store and database', async () => {
       useDataStore.setState({
         lessonRequirements: [
@@ -699,6 +714,16 @@ describe('dataStore mutations', () => {
       const { addGroup } = useDataStore.getState();
       await expect(addGroup({ name: '10а(д)', className: '10а', index: '(д)' }))
         .rejects.toThrow('DUPLICATE_NAME');
+    });
+
+    it('does not add or rename a group to an existing class suffix with different spacing', async () => {
+      const { addGroup, updateGroup } = useDataStore.getState();
+      await expect(addGroup({ name: '10а (д)', className: '10а', index: '(д)' }))
+        .rejects.toThrow('DUPLICATE_GROUP_INDEX');
+      await expect(updateGroup('g-2', { name: '10а (м)', index: '(д)' }))
+        .rejects.toThrow('DUPLICATE_GROUP_INDEX');
+      expect(db.addGroup).not.toHaveBeenCalled();
+      expect(db.updateGroup).not.toHaveBeenCalled();
     });
 
     it('addGroup succeeds for unique name', async () => {

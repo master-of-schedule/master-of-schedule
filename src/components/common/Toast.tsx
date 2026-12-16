@@ -67,6 +67,7 @@ interface ToastItemProps {
 
 function ToastItem({ toast, onClose }: ToastItemProps) {
   const [isExiting, setIsExiting] = useState(false);
+  const action = toast.action;
 
   useEffect(() => {
     if (toast.duration === 0) return;
@@ -92,13 +93,16 @@ function ToastItem({ toast, onClose }: ToastItemProps) {
         {toast.type === 'info' && 'ℹ'}
       </span>
       <span className={styles.message}>{toast.message}</span>
-      {toast.action && (
+      {action && (
         <button
           type="button"
           className={styles.action}
-          onClick={() => void toast.action?.onClick()}
+          onClick={() => {
+            if (action.dismissOnClick) onClose();
+            void action.onClick();
+          }}
         >
-          {toast.action.label}
+          {action.label}
         </button>
       )}
       <button type="button" className={styles.close} onClick={onClose} aria-label="Закрыть уведомление">

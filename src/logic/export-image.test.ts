@@ -2,9 +2,91 @@
  * Tests for Telegram image export data preparation
  */
 
-import { describe, it, expect } from 'vitest';
-import { getChangedClassesData, getTeacherImageData, getAbsentTeachersData } from './export-image';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { getChangedClassesData, getTeacherImageData, getAbsentTeachersData, saveCanvasPngToFolder, savePngCanvases } from './export-image';
 import type { Schedule, ScheduledLesson, Teacher } from '@/types';
+
+describe('saveCanvasPngToFolder', () => {
+  it('aborts the stream and propagates a failed write so the image can be downloaded', async () => {
+    const png = new Blob(['image'], { type: 'image/png' });
+    const canvas = { toBlob: (callback: BlobCallback) => callback(png) } as HTMLCanvasElement;
+    const failure = new Error('Disk full');
+    const stream = {
+      write: vi.fn().mockRejectedValue(failure),
+      close: vi.fn(),
+      abort: vi.fn().mockResolvedValue(undefined),
+    };
+    const folder = {
+      getFileHandle: vi.fn().mockResolvedValue({ createWritable: vi.fn().mockResolvedValue(stream) }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(saveCanvasPngToFolder(canvas, 'schedule.png', folder)).rejects.toBe(failure);
+    expect(stream.write).toHaveBeenCalledWith(png);
+    expect(stream.close).not.toHaveBeenCalled();
+    expect(stream.abort).toHaveBeenCalledOnce();
+  });
+});
+
+describe('savePngCanvases', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function captureDownloads(): string[] {
+    const downloads: string[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:png');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    return downloads;
+  }
+
+  const png = new Blob(['image'], { type: 'image/png' });
+  const canvas = { toBlob: (callback: BlobCallback) => callback(png) } as HTMLCanvasElement;
+
+  it('uses the browser download path when no writable directory was granted', async () => {
+    const downloads = captureDownloads();
+    await expect(savePngCanvases([[canvas, 'classes.png'], [canvas, 'teachers.png']], null))
+      .resolves.toBe('download-started');
+    expect(downloads).toEqual(['classes.png', 'teachers.png']);
+  });
+
+  it('downloads only unwritten images after a configured folder partially fails', async () => {
+    const downloads = captureDownloads();
+    const stream = { write: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined) };
+    const folder = {
+      getFileHandle: vi.fn(async (name: string) => {
+        if (name === 'replacements.png') throw new DOMException('Permission denied', 'NotAllowedError');
+        return { createWritable: vi.fn().mockResolvedValue(stream) };
+      }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(savePngCanvases([[canvas, 'classes.png'], [canvas, 'replacements.png']], folder))
+      .resolves.toBe('folder-fallback');
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(downloads).toEqual(['replacements.png']);
+    await expect(savePngCanvases([[canvas, 'classes.png']], folder)).resolves.toBe('saved');
+    expect(downloads).toEqual(['replacements.png']);
+  });
+
+  it('reports an image encoding error when the browser could not start a download', async () => {
+    const downloads = captureDownloads();
+    const broken = { toBlob: (callback: BlobCallback) => callback(null) } as HTMLCanvasElement;
+    await expect(savePngCanvases([[broken, 'replacements.png']], null)).rejects.toThrow('Не удалось подготовить изображение');
+    expect(downloads).toEqual([]);
+  });
+
+  it('cleans up the download link and blob URL when the browser throws', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:png');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+      throw new DOMException('Download blocked', 'NotAllowedError');
+    });
+
+    await expect(savePngCanvases([[canvas, 'replacements.png']], null)).rejects.toThrow('Download blocked');
+    expect(document.querySelector('a[download="replacements.png"]')).toBeNull();
+    expect(revoke).toHaveBeenCalledWith('blob:png');
+  });
+});
 
 // ─── Fixtures ─────────────────────────────────────────────────
 

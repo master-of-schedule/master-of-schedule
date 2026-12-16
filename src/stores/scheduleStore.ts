@@ -24,6 +24,7 @@ import type {
 import { describeAction } from '@/types';
 import { generateId } from '@/utils/generateId';
 import { AUTUMN_LESSON_LIST_ID, requirementsForList } from '@/logic/lessonLists';
+import { requirementsHaveSameIdentity } from '@/logic/lessonIdentity';
 import {
   addLessonToSlot,
   removeLessonFromSlot,
@@ -268,25 +269,12 @@ function historyState(entry: HistoryEntry) {
   };
 }
 
-function getRequirementSnapshot(
-  temporaryLessons: LessonRequirement[],
-  className: string,
-  lesson: ScheduledLesson,
-): LessonRequirement {
-  const dataRequirements = requirementsForList(useDataStore.getState().lessonRequirements ?? [], useScheduleStore.getState().lessonListId);
-  const requirement = [...dataRequirements, ...temporaryLessons].find(item => item.id === lesson.requirementId);
-  if (requirement) return { ...requirement };
+function resolveRemovalRequirement(requirements: LessonRequirement[], snapshot: LessonRequirement): LessonRequirement {
+  const exact = requirements.find(item => item.id === snapshot.id);
+  if (exact) return exact;
 
-  return {
-    id: lesson.requirementId,
-    type: lesson.group ? 'group' : 'class',
-    classOrGroup: lesson.group ?? className,
-    className: lesson.group ? className : undefined,
-    subject: lesson.subject,
-    teacher: lesson.teacher,
-    teacher2: lesson.teacher2,
-    countPerWeek: 1,
-  };
+  const matching = requirements.filter(item => requirementsHaveSameIdentity(item, snapshot));
+  return matching.length === 1 ? matching[0] : snapshot;
 }
 
 function isLessonTeacher(lesson: ScheduledLesson, teacher: string): boolean {
@@ -294,19 +282,31 @@ function isLessonTeacher(lesson: ScheduledLesson, teacher: string): boolean {
 }
 
 function makeRemovedLesson(
-  state: Pick<ScheduleState, 'temporaryLessons'>,
+  state: Pick<ScheduleState, 'lessonListId' | 'temporaryLessons'>,
   params: { className: string; day: Day; lessonNum: LessonNumber },
   lesson: ScheduledLesson,
   reason: RemovedLessonReason,
 ): RemovedLesson {
+  const requirements = requirementsForList(useDataStore.getState().lessonRequirements, state.lessonListId);
+  const requirement = resolveRemovalRequirement([...requirements, ...state.temporaryLessons], {
+    id: lesson.requirementId,
+    type: lesson.group ? 'group' : 'class',
+    classOrGroup: lesson.group ?? params.className,
+    className: lesson.group ? params.className : undefined,
+    subject: lesson.subject,
+    teacher: lesson.teacher,
+    teacher2: lesson.teacher2,
+    countPerWeek: 1,
+  });
+  const isTemporary = state.temporaryLessons.some(item => item.id === requirement.id);
   return {
     id: generateId(),
-    reason,
+    reason: reason === 'withdrawn' && isTemporary ? 'temporary' : reason,
     className: params.className,
     day: params.day,
     lessonNum: params.lessonNum,
-    requirement: getRequirementSnapshot(state.temporaryLessons, params.className, lesson),
-    lesson: { ...lesson },
+    requirement: { ...requirement },
+    lesson: { ...lesson, requirementId: requirement.id },
   };
 }
 
@@ -986,10 +986,17 @@ export const useScheduleStore = create<ScheduleState>()(
 
     // Load existing schedule
     loadSchedule: ({ schedule, versionId, versionType, versionName, lessonListId, mondayDate, versionDaysPerWeek, substitutions, temporaryLessons, lessonStatuses, removedLessons, sickLeaves, acknowledgedConflictKeys, baseTemplateId, baseTemplateSchedule }) => {
+      const requirements = requirementsForList(useDataStore.getState().lessonRequirements, lessonListId);
+      const activeRequirements = [...requirements, ...(temporaryLessons ?? [])];
+      const linkedRemovals = (removedLessons ?? []).map(item => {
+        const requirement = resolveRemovalRequirement(activeRequirements, item.requirement);
+        if (requirement.id === item.requirement.id) return item;
+        return { ...item, requirement: { ...requirement }, lesson: { ...item.lesson, requirementId: requirement.id } };
+      });
       const migratedRemovedLessons = migrateLegacyLessonStatuses(
-        requirementsForList(useDataStore.getState().lessonRequirements, lessonListId),
+        requirements,
         temporaryLessons ?? [],
-        removedLessons ?? [],
+        linkedRemovals,
         lessonStatuses,
         generateId,
       );

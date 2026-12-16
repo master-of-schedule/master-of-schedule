@@ -24,6 +24,7 @@ import { migrateLegacyLessonStatuses } from '@/logic/weeklyLessonState';
 import { generateId } from '@/utils/generateId';
 import { migrateSingleLessonList, AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { requirementsForList } from '@/logic/lessonLists';
+import { writeFileContents } from '@/logic/saveReliability';
 import { validateExportData } from './validateExport';
 
 // ============ JSON Export/Import ============
@@ -364,7 +365,20 @@ export function restoreVersionDates(version: Version): Version {
  */
 export type SaveJsonResult = 'saved' | 'cancelled' | 'download-started';
 
-export async function saveJsonFile(data: string, defaultFilename: string): Promise<SaveJsonResult> {
+type JsonData = string | (() => Promise<string>);
+
+type SavePickerWindow = Window & {
+  showSaveFilePicker?: (options: {
+    suggestedName: string;
+    types: { description: string; accept: Record<string, string[]> }[];
+  }) => Promise<FileSystemFileHandle>;
+};
+
+async function resolveJsonData(data: JsonData): Promise<string> {
+  return typeof data === 'string' ? data : data();
+}
+
+export async function saveJsonFile(data: JsonData, defaultFilename: string): Promise<SaveJsonResult> {
   if ('__TAURI_INTERNALS__' in window) {
     const { save } = await import('@tauri-apps/plugin-dialog');
     const { writeTextFile } = await import('@tauri-apps/plugin-fs');
@@ -373,12 +387,29 @@ export async function saveJsonFile(data: string, defaultFilename: string): Promi
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (path) {
-      await writeTextFile(path, data);
+      await writeTextFile(path, await resolveJsonData(data));
       return 'saved';
     }
     return 'cancelled';
   }
-  downloadJson(data, defaultFilename);
+  const picker = (window as SavePickerWindow).showSaveFilePicker;
+  if (picker) {
+    let handle: FileSystemFileHandle;
+    try {
+      // Open the picker before any asynchronous export work so the click's
+      // transient user activation is still available to the browser.
+      handle = await picker.call(window, {
+        suggestedName: defaultFilename,
+        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
+      throw error;
+    }
+    await writeFileContents(handle, data);
+    return 'saved';
+  }
+  downloadJson(await resolveJsonData(data), defaultFilename);
   // Browsers do not expose whether the user completed or cancelled the
   // download. Report only what the application can truthfully confirm.
   return 'download-started';
@@ -406,9 +437,7 @@ export async function saveJsonStringToFolder(
   dirHandle: FileSystemDirectoryHandle,
 ): Promise<void> {
   const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-  const writable = await fileHandle.createWritable();
-  await writable.write(data);
-  await writable.close();
+  await writeFileContents(fileHandle, data);
 }
 
 // ============ Excel Template ============

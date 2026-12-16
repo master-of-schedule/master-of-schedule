@@ -7,6 +7,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useScheduleStore } from './scheduleStore';
 import type { ScheduledLesson, Day, LessonNumber, LessonRequirement, RemovedLesson } from '@/types';
 import { getReplacementEntries } from '@/logic/export-image-data';
+import { getUnscheduledLessons } from '@/logic/counting';
+import { buildWeeklyLessonGroups } from '@/logic/weeklyLessonGroups';
 
 const mockIsReadOnly = { value: false };
 const mockRequirements: { value: LessonRequirement[] } = { value: [] };
@@ -820,6 +822,43 @@ describe('weekly removal categories', () => {
     state = useScheduleStore.getState();
     expect(state.removedLessons[0].reason).toBe('withdrawn');
     expect(state.schedule['5а'][DAY]?.[NUM]?.lessons).toEqual([]);
+  });
+
+  it('counts removal of a lesson with an obsolete requirement ID only once', () => {
+    const requirement = loadWeeklyLesson({ requirementId: 'old-req' });
+    mockRequirements.value = [{ ...requirement, countPerWeek: 1 }];
+
+    const removalId = useScheduleStore.getState().removeLesson({
+      className: '5а', day: DAY, lessonNum: NUM, lessonIndex: 0,
+    });
+
+    const { schedule, removedLessons } = useScheduleStore.getState();
+    const missing = getUnscheduledLessons(mockRequirements.value, schedule, '5а');
+    expect(buildWeeklyLessonGroups(missing, removedLessons, '5а').withdrawn).toEqual([
+      { requirement: mockRequirements.value[0], remaining: 1, removalIds: [removalId] },
+    ]);
+  });
+
+  it('relinks an already-saved removal only when its active requirement is unambiguous', () => {
+    const requirement = loadWeeklyLesson();
+    const oldRequirement = { ...requirement, id: 'old-req' };
+    const removed: RemovedLesson = {
+      id: 'removal', reason: 'sick', className: '5а', day: DAY, lessonNum: NUM,
+      requirement: oldRequirement, lesson: makeLesson({ requirementId: 'old-req' }),
+    };
+    const input = {
+      schedule: {}, versionId: 'week-1', versionType: 'weekly' as const, versionName: 'Неделя',
+      removedLessons: [removed],
+    };
+
+    useScheduleStore.getState().loadSchedule(input);
+    expect(useScheduleStore.getState().removedLessons[0]).toMatchObject({
+      id: 'removal', reason: 'sick', requirement: { id: 'req1' }, lesson: { id: 'l1', requirementId: 'req1' },
+    });
+
+    mockRequirements.value = [requirement, { ...requirement, id: 'second-req' }];
+    useScheduleStore.getState().loadSchedule(input);
+    expect(useScheduleStore.getState().removedLessons[0]).toEqual(removed);
   });
 
   it('classifies a removal as sick and converts it to withdrawn when the mark is cleared', () => {
