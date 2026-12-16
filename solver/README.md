@@ -83,11 +83,11 @@ for an isolated РШР session. The companion keeps the input snapshot and best
 checkpoint in a separate run folder. The console commands remain available
 through `RSHR-Draft-CLI.exe`.
 
-The `Native draft preview` workflow downloads the uploaded archive before it
-checks the packaged window and runs a relocated CLI through blank-grid and
-completion scenarios without Python on the search path. The download must
-include `ortools/.libs`, which the artifact uploader otherwise skips. A
-separate Windows 10 x64 pilot is needed to verify the school environment.
+Build and test previews locally on Windows with `./solver/build_windows.ps1`.
+Its smoke tests check the packaged window and run a relocated CLI through
+blank-grid and completion scenarios without Python on the search path. Keep
+the whole output folder when packaging a local preview, including
+`ortools/.libs`. Test the extracted archive on Windows 10 x64 before sharing it.
 Use **Сохранить диагностику…** in the window to export DLL inventory and load
 checks, along with the last background failure. It does not record timetable
 or rules contents.
