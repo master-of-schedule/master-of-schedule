@@ -38,6 +38,15 @@ describe('saveJsonFile', () => {
     expect(tauri.writeTextFile).toHaveBeenCalledWith('/tmp/schedule.json', '{"ok":true}');
   });
 
+  it('propagates a Tauri write failure after a file is selected', async () => {
+    tauriWindow.__TAURI_INTERNALS__ = {};
+    const failure = new Error('Access denied');
+    tauri.save.mockResolvedValue('/tmp/schedule.json');
+    tauri.writeTextFile.mockRejectedValue(failure);
+
+    await expect(saveJsonFile('{}', 'schedule.json')).rejects.toBe(failure);
+  });
+
   it('reports only that the browser download was started', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');

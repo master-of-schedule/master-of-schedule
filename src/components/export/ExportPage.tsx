@@ -12,7 +12,7 @@ import { useScheduleStore, useDataStore, useUIStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
 import { DAYS, LESSON_NUMBERS } from '@/types';
 import type { Day, LessonNumber } from '@/types';
-import { getChangedClassCellKeys, computeTeacherChangedCells, getChangedClassesData, getTeacherChangesOnDay, getTeacherImageData, getAbsentTeachersData, getReplacementEntries, isReplacementLesson, renderClassesImage, renderTeachersImage, renderAbsentImage, buildReplacementsImage, downloadCanvasAsPng, saveCanvasPngToFolder, generatePartnerAvailability, runIndependentSaveTasks, type NamedSaveTask } from '@/logic';
+import { getChangedClassCellKeys, computeTeacherChangedCells, getChangedClassesData, getTeacherChangesOnDay, getTeacherImageData, getAbsentTeachersData, getReplacementEntries, isReplacementLesson, renderClassesImage, renderTeachersImage, renderAbsentImage, buildReplacementsImage, savePngCanvases, saveCanvasPngToFolder, generatePartnerAvailability, runIndependentSaveTasks, type NamedSaveTask, type PngSaveOutcome } from '@/logic';
 import { buildTeacherScheduleMap, buildRoomScheduleMap } from '@/logic/exportMaps';
 import type { ScheduleEntry } from '@/logic/exportMaps';
 import { downloadJson, exportToJson, saveJsonStringToFolder } from '@/db';
@@ -435,26 +435,19 @@ export function ExportPage() {
     return result;
   }, [selectedDay, baseTemplateSchedule, mondayDate, substitutions, schedule, ownClassNames, partnerClassNames, teachers]);
 
-  // Save canvases to a folder handle (or fall back to blob downloads)
-  const saveCanvases = useCallback(async (dirHandle: FileSystemDirectoryHandle | null) => {
-    const canvases = buildTelegramCanvases();
-    if (canvases.length === 0) { showToast('Нет изменений для скачивания', 'info'); return; }
-
-    if (dirHandle) {
-      const results = await Promise.allSettled(
-        canvases.map(([canvas, filename]) => saveCanvasPngToFolder(canvas, filename, dirHandle))
-      );
-      const failed = canvases.filter((_, index) => results[index].status === 'rejected');
-      if (failed.length > 0) {
-        await Promise.all(failed.map(([canvas, filename]) => downloadCanvasAsPng(canvas, filename)));
-        showToast('Часть файлов не удалось записать в папку — они скачаны обычным способом', 'warning');
-        return;
-      }
-    } else {
-      await Promise.all(canvases.map(([canvas, filename]) => downloadCanvasAsPng(canvas, filename)));
+  const notifyPngSave = useCallback((outcome: PngSaveOutcome) => {
+    switch (outcome) {
+      case 'saved':
+        showToast('Изображения сохранены в папку', 'success');
+        break;
+      case 'download-started':
+        showToast('Браузер начал скачивание изображений', 'info');
+        break;
+      case 'folder-fallback':
+        showToast('Не все изображения записаны в папку. Браузер начал скачивание оставшихся файлов.', 'warning');
+        break;
     }
-    showToast('Изображения скачаны', 'success');
-  }, [buildTelegramCanvases, showToast]);
+  }, [showToast]);
 
   // Replacement entries for selected day (weekly mode)
   const replacementEntries = useMemo(() => {
@@ -476,32 +469,21 @@ export function ExportPage() {
   const handleDownloadTelegram = useCallback(async () => {
     if (!selectedDay || !baseTemplateSchedule) return;
 
-    if (!fsFolderSupported) {
-      // Browser doesn't support File System Access API — use classic blob downloads
-      await saveCanvases(null);
-      return;
+    let telegramDir: FileSystemDirectoryHandle | null = null;
+    if (fsFolderSupported) {
+      telegramDir = folderHandle ? await ensurePermission(folderHandle) : null;
+      telegramDir ??= await pickFolder('telegram');
     }
 
-    // Resolve telegram folder (pick on first use, re-check permission otherwise).
-    // If the picker fails or is refused, fall through with telegramDir = null —
-    // saveCanvases() falls back to plain <a download> in that case.
-    let telegramDir: FileSystemDirectoryHandle | null = folderHandle;
-    if (!telegramDir) {
-      telegramDir = await pickFolder('telegram');
-    } else {
-      telegramDir = await ensurePermission(telegramDir);
-      if (!telegramDir) {
-        telegramDir = await pickFolder('telegram');
-      }
-    }
-
-    // 1. Save PNG images to telegram folder (or download directly if no folder is available).
     try {
-      await saveCanvases(telegramDir);
+      const canvases = buildTelegramCanvases();
+      if (canvases.length === 0) showToast('Нет изменений для скачивания', 'info');
+      else notifyPngSave(await savePngCanvases(canvases, telegramDir));
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Не удалось сохранить изображения', 'error');
       return;
     }
+    if (!fsFolderSupported) return;
 
     // Optional autosaves run independently: one unavailable folder must not
     // prevent the remaining JSON/image destinations from being updated.
@@ -563,7 +545,7 @@ export function ExportPage() {
     }
   }, [
     selectedDay, baseTemplateSchedule, fsFolderSupported, folderHandle, folderHandles,
-    pickFolder, ensurePermission, saveCanvases, versionType, mondayDate, versionName,
+    pickFolder, ensurePermission, buildTelegramCanvases, notifyPngSave, versionType, mondayDate, versionName,
     budgetReplacementEntries, unionReplacementEntries, schedule, partnerClassNames, showToast,
   ]);
 
@@ -574,20 +556,16 @@ export function ExportPage() {
     const titleStr = formatDayFullWithDate(selectedDay, mondayDate ?? undefined, dayIndex);
     const now = new Date();
     const ts = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-    const canvas = buildReplacementsImage(entries, titleStr, headerTitle);
     const filename = `${ts}_${label}_${selectedDay}.png`;
 
-    if (fsFolderSupported && folderHandle) {
-      const dir = await ensurePermission(folderHandle);
-      if (dir) {
-        await saveCanvasPngToFolder(canvas, filename, dir);
-        showToast('Замены скачаны', 'success');
-        return;
-      }
+    try {
+      const canvas = buildReplacementsImage(entries, titleStr, headerTitle);
+      const dir = fsFolderSupported && folderHandle ? await ensurePermission(folderHandle) : null;
+      notifyPngSave(await savePngCanvases([[canvas, filename]], dir));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Не удалось сохранить изображения замен', 'error');
     }
-    await downloadCanvasAsPng(canvas, filename);
-    showToast('Замены скачаны', 'success');
-  }, [selectedDay, mondayDate, fsFolderSupported, folderHandle, ensurePermission, showToast]);
+  }, [selectedDay, mondayDate, fsFolderSupported, folderHandle, ensurePermission, notifyPngSave, showToast]);
 
   const handleDownloadReplacements = useCallback(
     () => downloadReplacementsImage(budgetReplacementEntries, 'replacements'),
