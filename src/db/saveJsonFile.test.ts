@@ -8,7 +8,7 @@ const tauri = vi.hoisted(() => ({
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: tauri.save }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeTextFile: tauri.writeTextFile }));
 
-import { saveJsonFile } from './import-export';
+import { saveJsonFile, saveJsonStringToFolder } from './import-export';
 
 const tauriWindow = window as Window & { __TAURI_INTERNALS__?: object };
 
@@ -94,5 +94,20 @@ describe('saveJsonFile', () => {
     await expect(saveJsonFile('{}', 'schedule.json')).rejects.toThrow('Disk full');
     expect(writable.close).not.toHaveBeenCalled();
     expect(writable.abort).toHaveBeenCalledOnce();
+  });
+
+  it('aborts a configured-folder JSON stream if committing the file fails', async () => {
+    const failure = new Error('Access revoked');
+    const stream = {
+      write: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockRejectedValue(failure),
+      abort: vi.fn().mockRejectedValue(new Error('Stream already errored')),
+    };
+    const folder = {
+      getFileHandle: vi.fn().mockResolvedValue({ createWritable: vi.fn().mockResolvedValue(stream) }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(saveJsonStringToFolder('{}', 'schedule.json', folder)).rejects.toBe(failure);
+    expect(stream.abort).toHaveBeenCalledOnce();
   });
 });

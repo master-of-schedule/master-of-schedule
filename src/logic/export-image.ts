@@ -4,6 +4,7 @@
  */
 
 import type { LessonNumber } from '@/types';
+import { writeFileContents } from './saveReliability';
 
 // Re-export everything from the data module so callers need no changes
 export type {
@@ -599,7 +600,5 @@ export async function saveCanvasPngToFolder(
     canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas toBlob failed')), 'image/png')
   );
   const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-  const writable = await fileHandle.createWritable();
-  await writable.write(blob);
-  await writable.close();
+  await writeFileContents(fileHandle, blob);
 }

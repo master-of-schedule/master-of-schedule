@@ -2,9 +2,30 @@
  * Tests for Telegram image export data preparation
  */
 
-import { describe, it, expect } from 'vitest';
-import { getChangedClassesData, getTeacherImageData, getAbsentTeachersData } from './export-image';
+import { describe, it, expect, vi } from 'vitest';
+import { getChangedClassesData, getTeacherImageData, getAbsentTeachersData, saveCanvasPngToFolder } from './export-image';
 import type { Schedule, ScheduledLesson, Teacher } from '@/types';
+
+describe('saveCanvasPngToFolder', () => {
+  it('aborts the stream and propagates a failed write so the image can be downloaded', async () => {
+    const png = new Blob(['image'], { type: 'image/png' });
+    const canvas = { toBlob: (callback: BlobCallback) => callback(png) } as HTMLCanvasElement;
+    const failure = new Error('Disk full');
+    const stream = {
+      write: vi.fn().mockRejectedValue(failure),
+      close: vi.fn(),
+      abort: vi.fn().mockResolvedValue(undefined),
+    };
+    const folder = {
+      getFileHandle: vi.fn().mockResolvedValue({ createWritable: vi.fn().mockResolvedValue(stream) }),
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(saveCanvasPngToFolder(canvas, 'schedule.png', folder)).rejects.toBe(failure);
+    expect(stream.write).toHaveBeenCalledWith(png);
+    expect(stream.close).not.toHaveBeenCalled();
+    expect(stream.abort).toHaveBeenCalledOnce();
+  });
+});
 
 // ─── Fixtures ─────────────────────────────────────────────────
 

@@ -24,6 +24,7 @@ import { migrateLegacyLessonStatuses } from '@/logic/weeklyLessonState';
 import { generateId } from '@/utils/generateId';
 import { migrateSingleLessonList, AUTUMN_LESSON_LIST_ID } from '@/logic/lessonLists';
 import { requirementsForList } from '@/logic/lessonLists';
+import { writeFileContents } from '@/logic/saveReliability';
 import { validateExportData } from './validateExport';
 
 // ============ JSON Export/Import ============
@@ -405,14 +406,7 @@ export async function saveJsonFile(data: JsonData, defaultFilename: string): Pro
       if (error instanceof DOMException && error.name === 'AbortError') return 'cancelled';
       throw error;
     }
-    const writable = await handle.createWritable();
-    try {
-      await writable.write(await resolveJsonData(data));
-      await writable.close();
-    } catch (error) {
-      await writable.abort().catch(() => undefined);
-      throw error;
-    }
+    await writeFileContents(handle, data);
     return 'saved';
   }
   downloadJson(await resolveJsonData(data), defaultFilename);
@@ -443,9 +437,7 @@ export async function saveJsonStringToFolder(
   dirHandle: FileSystemDirectoryHandle,
 ): Promise<void> {
   const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
-  const writable = await fileHandle.createWritable();
-  await writable.write(data);
-  await writable.close();
+  await writeFileContents(fileHandle, data);
 }
 
 // ============ Excel Template ============
