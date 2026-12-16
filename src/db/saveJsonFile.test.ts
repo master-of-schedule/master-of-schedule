@@ -15,6 +15,7 @@ const tauriWindow = window as Window & { __TAURI_INTERNALS__?: object };
 describe('saveJsonFile', () => {
   afterEach(() => {
     delete tauriWindow.__TAURI_INTERNALS__;
+    delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker;
     vi.restoreAllMocks();
     tauri.save.mockReset();
     tauri.writeTextFile.mockReset();
@@ -44,5 +45,54 @@ describe('saveJsonFile', () => {
 
     await expect(saveJsonFile('{}', 'schedule.json')).resolves.toBe('download-started');
     expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('opens the browser picker before generating data and reports success after close', async () => {
+    const calls: string[] = [];
+    const writable = {
+      write: vi.fn(async () => { calls.push('write'); }),
+      close: vi.fn(async () => { calls.push('close'); }),
+      abort: vi.fn(),
+    };
+    const picker = vi.fn(async () => {
+      calls.push('picker');
+      return { createWritable: vi.fn(async () => writable) };
+    });
+    Object.defineProperty(window, 'showSaveFilePicker', { value: picker, configurable: true });
+
+    await expect(saveJsonFile(async () => {
+      calls.push('export');
+      return '{"saved":true}';
+    }, 'schedule.json')).resolves.toBe('saved');
+
+    expect(calls).toEqual(['picker', 'export', 'write', 'close']);
+    expect(writable.write).toHaveBeenCalledWith('{"saved":true}');
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: 'schedule.json' }));
+  });
+
+  it('does not generate data when the browser picker is cancelled', async () => {
+    const picker = vi.fn(async () => { throw new DOMException('Cancelled', 'AbortError'); });
+    Object.defineProperty(window, 'showSaveFilePicker', { value: picker, configurable: true });
+    const generate = vi.fn(async () => '{}');
+
+    await expect(saveJsonFile(generate, 'schedule.json')).resolves.toBe('cancelled');
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('does not report success when the browser file write fails', async () => {
+    const failure = new Error('Disk full');
+    const writable = {
+      write: vi.fn(async () => { throw failure; }),
+      close: vi.fn(),
+      abort: vi.fn(async () => undefined),
+    };
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      value: vi.fn(async () => ({ createWritable: vi.fn(async () => writable) })),
+      configurable: true,
+    });
+
+    await expect(saveJsonFile('{}', 'schedule.json')).rejects.toThrow('Disk full');
+    expect(writable.close).not.toHaveBeenCalled();
+    expect(writable.abort).toHaveBeenCalledOnce();
   });
 });
