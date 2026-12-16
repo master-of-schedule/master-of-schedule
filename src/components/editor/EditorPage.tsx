@@ -7,8 +7,7 @@ import type { Day, LessonNumber, Room, ScheduledLesson, LessonRequirement, Teach
 import { useUIStore, useDataStore, useScheduleStore, usePartnerStore } from '@/stores';
 import { useShallow } from 'zustand/react/shallow';
 import { saveCurrentVersion } from '@/logic/saveCurrentVersion';
-import { exportToJson, saveJsonFile } from '@/db/import-export';
-import { captureEditorBackup } from '@/logic/editorBackup';
+import { saveTimetableBackup } from '@/logic/saveTimetableBackup';
 import {
   createScheduledLesson,
   copyScheduledLesson,
@@ -49,7 +48,6 @@ import { useToast } from '@/components/common/toastContext';
 import { useEditorDialogState } from '@/hooks/useEditorDialogState';
 import { useEditorKeyboard } from '@/hooks/useEditorKeyboard';
 import { useActiveRequirements } from '@/hooks/useActiveRequirements';
-import { formatTimetableJsonFilename } from '@/utils/dateFormat';
 import { roomPickerStudentCount } from '@/logic/roomPickerStudentCount';
 import styles from './EditorPage.module.css';
 
@@ -92,7 +90,7 @@ export function EditorPage() {
   const {
     assignLesson, replaceLesson, moveLesson, removeLesson, removeLessonTemporarily, removeLessons, changeRoom, undo, redo,
     historyIndex, historyLength, schedule, versionType,
-    isDirty, jsonIsDirty, markJsonSaved, temporaryLessons, mergePartnerLesson,
+    isDirty, jsonIsDirty, temporaryLessons, mergePartnerLesson,
   } = useScheduleStore(useShallow((s) => ({
     assignLesson: s.assignLesson,
     replaceLesson: s.replaceLesson,
@@ -109,7 +107,6 @@ export function EditorPage() {
     versionType: s.versionType,
     isDirty: s.isDirty,
     jsonIsDirty: s.jsonIsDirty,
-    markJsonSaved: s.markJsonSaved,
     temporaryLessons: s.temporaryLessons,
     mergePartnerLesson: s.mergePartnerLesson,
   })));
@@ -346,22 +343,12 @@ export function EditorPage() {
 
   const handleSaveJson = useCallback(async () => {
     try {
-      const snapshot = useScheduleStore.getState();
-      const result = await saveJsonFile(
-        () => exportToJson(captureEditorBackup(snapshot)),
-        formatTimetableJsonFilename(new Date()),
-      );
-      if (result === 'cancelled') return;
-      if (result === 'saved') markJsonSaved(snapshot.revision);
-      showToast(
-        result === 'saved' ? 'Файл сохранён' : 'Скачивание началось; подтвердите сохранение в браузере',
-        result === 'saved' ? 'success' : 'info'
-      );
+      await saveTimetableBackup(showToast);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Ошибка экспорта';
       showToast(msg, 'error');
     }
-  }, [markJsonSaved, showToast]);
+  }, [showToast]);
 
   // Handle cell click to assign lesson (or paste copied lesson)
   const handleAssignLesson = useCallback(
